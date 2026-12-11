@@ -357,7 +357,6 @@ export function GitProvider({ children }: { children: React.ReactNode }) {
 	return <GitContext.Provider value={value}>{children}</GitContext.Provider>;
 }
 
-// eslint-disable-next-line react-refresh/only-export-components
 export function useGit() {
 	const ctx = useContext(GitContext);
 	if (!ctx) throw new Error("useGit must be used within GitProvider");
@@ -365,7 +364,6 @@ export function useGit() {
 }
 
 /** The branch a repo's pull requests are looked up by: the thread's own branch in the folder it was cut from, else the folder's. */
-// eslint-disable-next-line react-refresh/only-export-components
 export const prBranchFor = (
 	diskId: string,
 	worktree: { folder: string; branch: string } | undefined,

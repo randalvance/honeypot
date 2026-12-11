@@ -565,7 +565,6 @@ export function FilesProvider({ children }: { children: React.ReactNode }) {
 	);
 }
 
-// eslint-disable-next-line react-refresh/only-export-components
 export function useFiles() {
 	const ctx = useContext(FilesContext);
 	if (!ctx) throw new Error("useFiles must be used within FilesProvider");

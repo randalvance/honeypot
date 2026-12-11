@@ -63,7 +63,6 @@ const safeId = (id: string) =>
 	id.replace(/[^a-zA-Z0-9_-]/g, (c) => `_${c.charCodeAt(0).toString(16)}`);
 
 /** The element ids a strip gives one tab and its panel. */
-// eslint-disable-next-line react-refresh/only-export-components
 export function tabStripIds(stripId: string, tabId: string) {
 	const key = safeId(tabId);
 	return { tab: `${stripId}-tab-${key}`, panel: `${stripId}-panel-${key}` };
