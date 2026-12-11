@@ -828,10 +828,10 @@ export function watchGit(onEvent: (event: GitEvent) => void) {
 	};
 }
 
-const emit = (s: ScriptedPullRequest, what: GitEvent["what"]) =>
-	watchers.forEach((w) =>
-		w({ folder: s.folder, branch: s.branch, number: s.number, what }),
-	);
+const emit = (s: ScriptedPullRequest, what: GitEvent["what"]) => {
+	for (const w of watchers)
+		w({ folder: s.folder, branch: s.branch, number: s.number, what });
+};
 
 const durations: Record<string, string> = {
 	typecheck: "47s",

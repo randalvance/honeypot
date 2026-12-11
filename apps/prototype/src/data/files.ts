@@ -448,7 +448,7 @@ function diskFor(id: string): Disk | undefined {
 		putFile(
 			disk,
 			path,
-			c.stubFor(path) + "\n# TODO: skip stacks tagged keep=true\n",
+			`${c.stubFor(path)}\n# TODO: skip stacks tagged keep=true\n`,
 		);
 		disk.status.set(path, "modified");
 		disk.dirty.set(path, "modified");
@@ -783,7 +783,7 @@ export function watchFiles(onEvent: (event: FsEvent) => void) {
 
 function emit(diskId: string, type: FsEvent["type"], path: string, by: string) {
 	const event: FsEvent = { diskId, type, path, by, at: Date.now() };
-	watchers.forEach((w) => w(event));
+	for (const w of watchers) w(event);
 }
 
 /** Before a file changes, keep what the last commit has for it. */

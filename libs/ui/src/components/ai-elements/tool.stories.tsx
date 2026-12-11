@@ -72,6 +72,7 @@ export const Completed: Story = {
 	},
 };
 
+// biome-ignore lint/suspicious/noShadowRestrictedNames: The export name is the story's name in Storybook.
 export const Error: Story = {
 	args: { defaultOpen: true },
 	render: (args) => (

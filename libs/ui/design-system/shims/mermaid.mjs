@@ -1,6 +1,6 @@
 // Stands in for `mermaid` in the design-system bundle only (the real one is
 // about 3 MB). Diagrams in messages show their source instead.
-const escape = (text) =>
+const escapeHtml = (text) =>
 	text.replace(
 		/[&<>]/g,
 		(c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c],
@@ -9,6 +9,6 @@ const escape = (text) =>
 export default {
 	initialize() {},
 	async render(_id, source) {
-		return { svg: `<pre>${escape(source)}</pre>` };
+		return { svg: `<pre>${escapeHtml(source)}</pre>` };
 	},
 };

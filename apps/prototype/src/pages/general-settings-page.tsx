@@ -122,6 +122,7 @@ function ThemeCard({
 			? "rgb(255 255 255 / 0.14)"
 			: "rgb(0 0 0 / 0.12)";
 	return (
+		// biome-ignore lint/a11y/useSemanticElements: Theme picker cards are buttons with role="radio" so each card can hold a preview, which an input cannot.
 		<button
 			type="button"
 			role="radio"

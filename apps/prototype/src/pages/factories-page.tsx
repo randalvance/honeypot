@@ -192,6 +192,7 @@ function FactoryView({
 						{factory.cards.length} cards · {active} in progress
 						{waiting > 0 && ` · ${waiting} need you`}
 					</span>
+					{/* biome-ignore lint/a11y/noLabelWithoutControl: The label wraps Switch, which renders the switch control. */}
 					<label className="flex items-center gap-2 rounded-full border px-2.5 py-1 text-xs font-medium">
 						<span
 							className={cn(
@@ -301,6 +302,7 @@ function Board({ factory, cardId }: { factory: Factory; cardId?: string }) {
 							}}
 						>
 							{cards.map((c) => (
+								// biome-ignore lint/a11y/noStaticElementInteractions: Drop target wrapper: it only receives drag events, and the card inside is the control.
 								<div
 									key={c.id}
 									onDragOver={(e) => {

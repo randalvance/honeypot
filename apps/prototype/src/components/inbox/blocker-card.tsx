@@ -139,6 +139,7 @@ export function BlockerCard({
 					>
 						{retrying ? (
 							<>
+								{/* biome-ignore lint/a11y/useValidAriaRole: role={undefined} drops Spinner's default status role because the aria-live paragraph announces the retry. */}
 								<Spinner
 									aria-hidden
 									aria-label={undefined}

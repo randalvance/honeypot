@@ -42,6 +42,7 @@ export function ResizeHandle({
 	const sign = panel === "right" ? -1 : 1;
 
 	return (
+		// biome-ignore lint/a11y/useSemanticElements: ARIA window splitter: a focusable separator div takes arrow keys, which an hr cannot.
 		<div
 			role="separator"
 			aria-orientation="vertical"

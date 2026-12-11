@@ -62,6 +62,7 @@ function OptionChecklist({
 					const checked = selected.includes(o.id);
 					return (
 						<li key={o.id}>
+							{/* biome-ignore lint/a11y/noLabelWithoutControl: The label wraps Checkbox, which renders the checkbox control. */}
 							<label
 								className={cn(
 									"flex cursor-pointer items-start gap-3 rounded-lg border border-transparent p-2 hover:bg-accent/50 has-[:checked]:border-border has-[:checked]:bg-accent/30",

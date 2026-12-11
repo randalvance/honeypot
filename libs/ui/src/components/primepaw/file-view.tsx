@@ -147,6 +147,7 @@ export function FileView({
 				</span>
 				<div className="ml-auto flex shrink-0 items-center gap-1">
 					{ready && content.type === "markdown" && (
+						// biome-ignore lint/a11y/useSemanticElements: A role="group" div labels the toggle buttons without a fieldset's form semantics and default styles.
 						<div
 							role="group"
 							aria-label="Markdown view"
@@ -234,6 +235,7 @@ export function FileView({
 				) : (
 					<div
 						className="min-h-0 flex-1 overflow-y-auto outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset"
+						// biome-ignore lint/a11y/noNoninteractiveTabindex: Scrollable region: axe's scrollable-region-focusable rule requires it to take focus.
 						tabIndex={0}
 					>
 						<div className="mx-auto w-full max-w-3xl px-6 py-6 text-sm">

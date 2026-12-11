@@ -22,6 +22,7 @@ const icons: Record<CheckStatus, React.ReactNode> = {
 		<XCircleIcon aria-hidden className="size-3.5 shrink-0 text-destructive" />
 	),
 	running: (
+		// biome-ignore lint/a11y/useValidAriaRole: role={undefined} drops Spinner's default status role because this icon is decorative.
 		<Spinner
 			aria-hidden
 			aria-label={undefined}

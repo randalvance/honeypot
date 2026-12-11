@@ -245,6 +245,7 @@ function QuestionField({
 				)}
 			</p>
 			{options.length > 0 && (
+				// biome-ignore lint/a11y/useAriaPropsSupportedByRole: The role is radiogroup or group at runtime, and both take aria-labelledby.
 				<div
 					role={single ? "radiogroup" : "group"}
 					aria-labelledby={promptId}
@@ -253,6 +254,7 @@ function QuestionField({
 					{options.map((o, i) => {
 						const picked = answer.optionIds.includes(o.id);
 						return (
+							// biome-ignore lint/a11y/useAriaPropsSupportedByRole: The role is radio or checkbox at runtime, and both take aria-checked.
 							<button
 								key={o.id}
 								ref={(el) => {

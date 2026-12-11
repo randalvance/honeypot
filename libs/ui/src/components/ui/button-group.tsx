@@ -26,6 +26,7 @@ function ButtonGroup({
 	...props
 }: React.ComponentProps<"div"> & VariantProps<typeof buttonGroupVariants>) {
 	return (
+		// biome-ignore lint/a11y/useSemanticElements: A role="group" div groups buttons without a fieldset's form semantics and default styles.
 		<div
 			role="group"
 			data-slot="button-group"

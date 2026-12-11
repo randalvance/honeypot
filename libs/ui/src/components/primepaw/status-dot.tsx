@@ -39,6 +39,7 @@ export function StatusDot({
 	const c = config[status];
 	const text = label ?? c.label;
 	const dot = (
+		// biome-ignore lint/a11y/useAriaPropsSupportedByRole: The span takes role="img" whenever it carries aria-label, which Biome cannot see through the conditional.
 		<span
 			role={showLabel ? undefined : "img"}
 			aria-label={showLabel ? undefined : text}

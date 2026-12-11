@@ -194,7 +194,7 @@ export function InboxPage({ tab, id }: { tab: InboxTab; id?: string }) {
 	const selectedIndex = selected ? rows.indexOf(selected) : -1;
 	const visible = rows.slice(0, Math.max(shown[tab], selectedIndex + 1));
 
-	const detailRef = useRef<HTMLDivElement>(null);
+	const detailRef = useRef<HTMLElement>(null);
 	const focusDetail = useRef(false);
 	const [announcement, setAnnouncement] = useState("");
 
@@ -521,10 +521,9 @@ export function InboxPage({ tab, id }: { tab: InboxTab; id?: string }) {
 					</TabsContent>
 				</Tabs>
 
-				<div
+				<section
 					ref={detailRef}
 					tabIndex={-1}
-					role="region"
 					aria-label={selected ? "Selected item" : "Details"}
 					className={cn(
 						"min-w-0 flex-1 overflow-y-auto outline-none",
@@ -571,7 +570,7 @@ export function InboxPage({ tab, id }: { tab: InboxTab; id?: string }) {
 							className="h-full"
 						/>
 					)}
-				</div>
+				</section>
 			</div>
 		</div>
 	);

@@ -157,6 +157,7 @@ function McpEditor({ server: m }: { server: McpServer }) {
 						className="h-7 border-transparent bg-transparent px-1 text-xs text-muted-foreground shadow-none hover:border-input focus-visible:border-input dark:bg-transparent"
 					/>
 				</div>
+				{/* biome-ignore lint/a11y/noLabelWithoutControl: The label wraps Switch, which renders the switch control. */}
 				<label className="flex items-center gap-2 rounded-full border px-2.5 py-1 text-xs font-medium">
 					{m.enabled ? "On" : "Off"}
 					<Switch
@@ -465,9 +466,7 @@ function toMcpJson(m: McpServer) {
 			.filter((e) => e.key)
 			.map((e) => [
 				e.key,
-				e.secret
-					? "${" + e.key.toUpperCase().replace(/\W/g, "_") + "}"
-					: e.value,
+				e.secret ? `\${${e.key.toUpperCase().replace(/\W/g, "_")}}` : e.value,
 			]),
 	);
 	const entry =

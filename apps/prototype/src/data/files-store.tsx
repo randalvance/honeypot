@@ -246,7 +246,7 @@ export function FilesProvider({ children }: { children: React.ReactNode }) {
 
 	const loadChanges = useCallback((diskId: string) => {
 		const n = begin(`c:${diskId}`);
-		changedFiles(diskId).then(
+		void changedFiles(diskId).then(
 			(list) =>
 				current(`c:${diskId}`, n) &&
 				setChanges((all) => ({ ...all, [diskId]: list })),

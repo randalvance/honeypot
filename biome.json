@@ -38,10 +38,6 @@
 	},
 	"overrides": [
 		{
-			"includes": ["libs/ui/**", "apps/prototype/**"],
-			"linter": { "enabled": false }
-		},
-		{
 			"includes": [
 				"apps/server/src/events.ts",
 				"apps/server/src/events-wire.ts",

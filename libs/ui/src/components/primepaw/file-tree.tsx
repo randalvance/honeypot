@@ -1,3 +1,5 @@
+// biome-ignore-all lint/a11y/useSemanticElements: ARIA treegrid: rows and cells are divs so the row can hold a roving tabindex.
+// biome-ignore-all lint/a11y/useFocusableInteractive: ARIA treegrid: focus moves by a roving tabindex on rows, so gridcells and placeholder rows take no tab stop.
 import { FileTypeGlyph } from "@ui/components/primepaw/file-icon";
 import {
 	type MenuAction,
@@ -436,6 +438,7 @@ export function FileTree({
 				const FolderGlyph = isOpen ? FolderOpenIcon : FolderIcon;
 
 				const element = (
+					// biome-ignore lint/a11y/useKeyWithClickEvents: ARIA treegrid: the treegrid's onKeyDown handles Enter, Space, and arrow keys for every row.
 					<div
 						key={row.key}
 						role="row"

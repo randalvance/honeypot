@@ -427,9 +427,9 @@ export const CodeBlockContent = ({
 	const tokenized = asyncTokens ?? syncTokens;
 
 	return (
-		// Focusable so keyboard users can scroll long lines (axe: scrollable-region-focusable).
 		<div
 			className="relative overflow-auto outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+			// biome-ignore lint/a11y/noNoninteractiveTabindex: Scrollable region: axe's scrollable-region-focusable rule requires it to take focus so keyboard users can scroll long lines.
 			tabIndex={0}
 		>
 			<CodeBlockBody showLineNumbers={showLineNumbers} tokenized={tokenized} />

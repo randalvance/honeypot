@@ -380,9 +380,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 		const ids = pending.current;
 		const undos = undoTimers.current;
 		return () => {
-			ids.forEach((id) => clearTimeout(id));
+			for (const id of ids) clearTimeout(id);
 			ids.clear();
-			Object.values(undos).forEach((id) => clearTimeout(id));
+			for (const id of Object.values(undos)) clearTimeout(id);
 		};
 	}, []);
 
@@ -598,7 +598,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 		(id: string) => {
 			later(700, () => {
 				const item = findRequest(id);
-				if (!item || item.status !== "sending" || !item.decision) return;
+				if (item?.status !== "sending" || !item.decision) return;
 				if (item.script?.failFirstSend) {
 					patchRequest(id, {
 						status: "failed",
@@ -706,12 +706,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 	const retryBlocker = useCallback(
 		(id: string) => {
 			const item = findRequest(id);
-			if (!item || item.kind !== "blocker" || item.retrying || !needsYou(item))
-				return;
+			if (item?.kind !== "blocker" || item.retrying || !needsYou(item)) return;
 			patchRequest(id, { retrying: true });
 			later(1800, () => {
 				const now = findRequest(id);
-				if (!now || now.kind !== "blocker" || !needsYou(now)) return;
+				if (now?.kind !== "blocker" || !needsYou(now)) return;
 				const attempts = now.attempts + 1;
 				if (now.script?.failNextRetry) {
 					patchRequest(id, {
@@ -798,7 +797,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 		const ids = arrivals.map((a) =>
 			window.setTimeout(() => arriveRef.current(a), a.after),
 		);
-		return () => ids.forEach((id) => clearTimeout(id));
+		return () => {
+			for (const id of ids) clearTimeout(id);
+		};
 	}, []);
 
 	// Keep requests in step with what they are about: withdraw one whose source
@@ -832,7 +833,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 		}
 		if (!fixed.length && !withdrawn.size) return;
 		const at = Date.now();
-		withdrawn.forEach((_, id) => clearTimeout(undoTimers.current[id]));
+		for (const id of withdrawn.keys()) clearTimeout(undoTimers.current[id]);
 		setInbox((xs) =>
 			xs.map((x) => {
 				if (!isRequest(x)) return x;
@@ -857,7 +858,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 				return x;
 			}),
 		);
-		fixed.forEach((item) => resume(item, { type: "fixed" }));
+		for (const item of fixed) resume(item, { type: "fixed" });
 	}, [inbox, threads, factories.items, mcpServers.items, resume]);
 
 	const sendMessage = useCallback(
@@ -914,7 +915,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
 	const stop = useCallback(() => {
 		if (!activeId) return;
-		timers.current[activeId]?.forEach((h) => clearTimeout(h));
+		for (const h of timers.current[activeId] ?? []) clearTimeout(h);
 		timers.current[activeId] = [];
 		setStatus(activeId, "ready");
 		updateThread(activeId, (th) => ({ ...th, status: "idle" }));

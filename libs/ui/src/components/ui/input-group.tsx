@@ -9,6 +9,7 @@ import type * as React from "react";
 
 function InputGroup({ className, ...props }: React.ComponentProps<"div">) {
 	return (
+		// biome-ignore lint/a11y/useSemanticElements: A role="group" div groups the input and its addons without a fieldset's form semantics and default styles.
 		<div
 			data-slot="input-group"
 			role="group"
@@ -48,6 +49,8 @@ function InputGroupAddon({
 	...props
 }: React.ComponentProps<"div"> & VariantProps<typeof inputGroupAddonVariants>) {
 	return (
+		// biome-ignore lint/a11y/useSemanticElements: A role="group" div groups the addon content without a fieldset's form semantics and default styles.
+		// biome-ignore lint/a11y/useKeyWithClickEvents: The click only forwards pointer focus to the input, which keyboard users reach directly.
 		<div
 			role="group"
 			data-slot="input-group-addon"

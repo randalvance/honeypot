@@ -107,6 +107,7 @@ export function ApprovalCard({
 						if (note.trim()) onRequestChanges?.(note.trim());
 					}}
 				>
+					{/* biome-ignore lint/a11y/noLabelWithoutControl: The label wraps Textarea, which renders the textarea. */}
 					<label className="block space-y-1.5">
 						<span className="text-xs font-medium text-muted-foreground">
 							What should change? The agent revises and asks again.

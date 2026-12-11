@@ -10,15 +10,15 @@
       // Keep the light-theme list in sync with libs/ui/src/themes/registry.ts.
       ;(() => {
         try {
-          var id = localStorage.getItem("primepaw.theme")
+          const id = localStorage.getItem("primepaw.theme")
           if (!id) return
-          var light = ["vscode-light"]
-          var appearance = light.indexOf(id) >= 0 ? "light" : "dark"
-          var root = document.documentElement
+          const light = ["vscode-light"]
+          const appearance = light.indexOf(id) >= 0 ? "light" : "dark"
+          const root = document.documentElement
           root.dataset.theme = id
           root.dataset.appearance = appearance
           root.classList.toggle("dark", appearance === "dark")
-        } catch (e) {}
+        } catch {}
       })()
     </script>
   </head>

@@ -367,6 +367,7 @@ export function DiffView({
 				</span>
 				<div className="ml-auto flex shrink-0 items-center gap-1">
 					{text && (
+						// biome-ignore lint/a11y/useSemanticElements: A role="group" div labels the toggle buttons without a fieldset's form semantics and default styles.
 						<div
 							role="group"
 							aria-label="Diff layout"
@@ -699,6 +700,7 @@ function Lines({
 		<div
 			data-slot="diff-view-lines"
 			data-layout={layout}
+			// biome-ignore lint/a11y/noNoninteractiveTabindex: Scrollable region: axe's scrollable-region-focusable rule requires it to take focus.
 			tabIndex={0}
 			className="min-h-0 flex-1 overflow-auto text-[13px] outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset"
 		>
