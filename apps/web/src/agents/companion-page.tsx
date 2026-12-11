@@ -1,4 +1,5 @@
 import type { AgentProfile } from "@honeypot/server/api";
+import { Button } from "@primepaw/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 import {
@@ -10,7 +11,6 @@ import {
 	SaveError,
 	toDraft,
 } from "@/agents/profile-fields";
-import { Button } from "@/components/ui/button";
 import { client, unwrap } from "@/lib/api";
 import { agentQueries } from "@/lib/queries";
 import { FormError } from "@/projects/form-error";

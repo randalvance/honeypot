@@ -1,7 +1,7 @@
 import type { AgentProfile } from "@honeypot/server/api";
+import { Button } from "@primepaw/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Link, NavLink, Outlet } from "react-router";
-import { Button } from "@/components/ui/button";
 import { agentQueries } from "@/lib/queries";
 import { FormError } from "@/projects/form-error";
 

@@ -48,6 +48,7 @@ export * from "@ui/components/ui/input";
 export * from "@ui/components/ui/input-group";
 export * from "@ui/components/ui/kbd";
 export * from "@ui/components/ui/label";
+export * from "@ui/components/ui/native-select";
 export * from "@ui/components/ui/popover";
 export * from "@ui/components/ui/scroll-area";
 export * from "@ui/components/ui/select";

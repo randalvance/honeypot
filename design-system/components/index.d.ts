@@ -938,6 +938,22 @@ export interface MessageToolbarProps {
 }
 export declare function MessageToolbar(props: MessageToolbarProps): React.ReactElement;
 
+export interface NativeSelectProps {
+  size?: 'sm' | 'default';
+  // Also takes the props of: SelectHTMLAttributes, HTMLAttributes.
+}
+export declare function NativeSelect(props: NativeSelectProps): React.ReactElement;
+
+export interface NativeSelectOptGroupProps {
+  // Also takes the props of: OptgroupHTMLAttributes, HTMLAttributes.
+}
+export declare function NativeSelectOptGroup(props: NativeSelectOptGroupProps): React.ReactElement;
+
+export interface NativeSelectOptionProps {
+  // Also takes the props of: OptionHTMLAttributes, HTMLAttributes.
+}
+export declare function NativeSelectOption(props: NativeSelectOptionProps): React.ReactElement;
+
 /** The 48px bar at the top of every page: sidebar toggle, then the page's title and controls. */
 export interface PageHeaderProps {
   children?: React.ReactNode;

@@ -1,4 +1,5 @@
 import type { Minion, MinionId } from "@honeypot/server/api";
+import { Button, Input } from "@primepaw/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 import { Navigate, useNavigate, useParams } from "react-router";
@@ -15,8 +16,6 @@ import {
 	toDraft,
 } from "@/agents/profile-fields";
 import { Field } from "@/components/field";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { ApiRequestError, client, unwrap } from "@/lib/api";
 import { agentQueries } from "@/lib/queries";
 import { FormError } from "@/projects/form-error";
