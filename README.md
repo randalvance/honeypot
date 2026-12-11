@@ -27,7 +27,7 @@ A run clones its project repo into a `workspace` folder next to the database and
 | --- | --- |
 | `pnpm lint` | Biome lint and format check |
 | `pnpm typecheck` | `tsc` for the root and every project |
-| `pnpm test` | Vitest server tests, including the restart test. The run tests need `git`. Also every Storybook story of `libs/ui` and the prototype's Playwright tests, both in five themes. Those two need Chromium |
+| `pnpm test` | Vitest server tests, including the restart test. The run tests need `git`. Also every Storybook story of `libs/ui` and the prototype's Playwright tests, both in five themes. Those two need Chromium. The story tests run first, in their own Nx run ([ADR 0004](docs/adr/0004-ui-library.md) says why) |
 | `pnpm db:check` | Fails if a schema change has no migration |
 | `pnpm smoke` | The Playwright browser tests. Playwright runs Vite on port 5273, and each test starts its own server on port 4417 with a fresh database and a local GitHub stub |
 | `pnpm storybook` | Storybook for `libs/ui` on `http://127.0.0.1:6006` |

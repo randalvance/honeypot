@@ -14,7 +14,7 @@
 		"lint": "biome ci .",
 		"format": "biome check --write .",
 		"typecheck": "tsc && nx run-many -t typecheck",
-		"test": "nx run-many -t test",
+		"test": "nx run @primepaw/ui:test && nx run-many -t test --exclude=@primepaw/ui",
 		"db:check": "nx run @honeypot/server:db:check",
 		"smoke": "playwright test"
 	},
