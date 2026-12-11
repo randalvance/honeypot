@@ -31,7 +31,7 @@ The design repo's content moves into this repo at commit `c0234a29`. The Agentic
 
 - This ADR replaces two statements in ADR 0001: "There is no shared package", and the row that lists two apps.
 - `pnpm test` now needs Chromium. When this was written it ran 990 story tests and 300 prototype tests besides the server tests, and took about 110 seconds on a cold cache in the dev container. CI installs Chromium before the test step.
-- `pnpm test` runs the story tests in their own Nx run, before the other tests. In one Nx run with the prototype's tests, one story file failed with "Cannot connect to the server in 60 seconds" in 3 of 8 runs. No other combination failed in 36 runs. The cause is not found, so the split is a measured workaround, and it can go once the cause is fixed.
+- `pnpm test` runs the story tests in their own Nx run, before the other tests. In one Nx run with the prototype's tests, one story file failed with "Cannot connect to the server in 60 seconds" in 3 of 8 runs. No other combination failed in 31 runs. The cause is not found, so the split is a measured workaround, and it can go once the cause is fixed.
 - CI runs `pnpm design-system` and fails when `design-system/` differs from a fresh build. After a change to a component or a theme, run `pnpm design-system` and commit the output.
 - `design-system/components/bundle.js` contains every dependency of the library. A lockfile change that moves a bundled package changes the bundle, and the drift check then asks for a rebuild.
 - The library compiles under `tsconfig.base.json`, because `apps/web` typechecks the library's source with its own settings.
