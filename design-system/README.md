@@ -58,7 +58,7 @@ Status always carries a word or icon as well as its color. The same holds for th
 
 ## Using the components
 
-`components/bundle.js` is the real component library, `@primepaw/ui` (`libs/ui` in the primepaw-design repository), built as one script that defines `window.Primepaw`. It runs on React 19, which `components/lib/react.js` and `components/lib/react-dom.js` load first as `window.React` and `window.ReactDOM`. Load tokens.css, then `components/bundle.css` (the library's Tailwind build, themes included), then the scripts.
+`components/bundle.js` is the real component library, `@primepaw/ui` (`libs/ui` in the honeypot repository), built as one script that defines `window.Primepaw`. It runs on React 19, which `components/lib/react.js` and `components/lib/react-dom.js` load first as `window.React` and `window.ReactDOM`. Load tokens.css, then `components/bundle.css` (the library's Tailwind build, themes included), then the scripts.
 
 Everything the library exports is on `window.Primepaw`: the shadcn (radix-nova) primitives, the AI Elements and the Primepaw components, plus `cn`, `themes`, `entityColors` and `iconNames`. Lucide icons are on `Primepaw.Lucide` (`Primepaw.Lucide.PlusIcon`). Components compose the way they do in the app, for example `Select` with `SelectTrigger`, `SelectValue`, `SelectContent` and `SelectItem`; each component's preview shows the parts it needs. Wrap anything with tooltips in `TooltipProvider`, and a sidebar or page header in `SidebarProvider`. Menus, selects, tooltips and dialogs are Radix and render in portals, with keyboard support.
 

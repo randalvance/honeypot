@@ -2,7 +2,7 @@
 
 Primepaw's component library, built from the design system in `design-system/` and the prototype's components. The design system's component bundle is generated from it (see [Design System bundle](#design-system-bundle)).
 
-It's a pnpm workspace package (`@primepaw/ui`) and an Nx project (`ui`).
+It is a pnpm workspace package and the Nx project `@primepaw/ui`. `apps/web` and `apps/prototype` both import it. [ADR 0004](../../docs/adr/0004-ui-library.md) records why.
 
 | Folder | What |
 | --- | --- |
@@ -21,26 +21,26 @@ Every component has a `*.stories.tsx` next to it.
 
 Atomic parts only. A component belongs in this library when it takes plain values and callbacks, knows no Primepaw domain concept (thread, agent, inbox, request, pull request, worktree), and could be used on a screen that doesn't exist yet. Size isn't the test: `FileTree` and `TabStrip` are large and generic.
 
-Anything that composes these around a domain concept lives in the app, under `src/components/<area>/`. The request cards, `InboxRow`, `MergeSummary` and `ToolApproval` are there, in `src/components/inbox/`. New compositions start in the app and move here later, as their own change, once they have settled and a second screen needs them.
+Anything that composes these around a domain concept lives in the app that uses it. In the prototype, the request cards, `InboxRow`, `MergeSummary` and `ToolApproval` are in `apps/prototype/src/components/inbox/`. New compositions start in the app and move here later, as their own change, once they have settled and a second screen needs them.
 
 ## Commands
 
-Run these inside the dev container (see `AGENTS.md`):
+Run these inside the dev container (see the root `AGENTS.md`):
 
 ```bash
-devcontainer exec --workspace-folder . pnpm storybook          # nx run ui:storybook → http://localhost:6006
-devcontainer exec --workspace-folder . pnpm build-storybook    # static build → libs/ui/storybook-static
-devcontainer exec --workspace-folder . pnpm build:ui           # library → libs/ui/dist
-devcontainer exec --workspace-folder . pnpm exec nx run ui:typecheck
-devcontainer exec --workspace-folder . pnpm exec nx run ui:test       # every story as a test (or: pnpm test)
-devcontainer exec --workspace-folder . pnpm design-system      # nx run ui:design-system → ../../design-system
+scripts/devcontainer.sh pnpm storybook                              # http://127.0.0.1:6006
+scripts/devcontainer.sh pnpm nx run @primepaw/ui:build-storybook    # static build in libs/ui/storybook-static
+scripts/devcontainer.sh pnpm nx run @primepaw/ui:build              # library build in libs/ui/dist
+scripts/devcontainer.sh pnpm nx run @primepaw/ui:typecheck
+scripts/devcontainer.sh pnpm nx run @primepaw/ui:test               # the contrast check, then every story as a test
+scripts/devcontainer.sh pnpm design-system                          # rebuilds ../../design-system
 ```
 
-`build` writes `dist/index.js` (ESM, all dependencies external), `dist/styles.css` (precompiled, with the fonts inlined) and type declarations in `dist/types`. Outputs stay inside `libs/ui`, because the app builds into the root `dist/` and empties it first.
+`build` writes `dist/index.js` (ESM, all dependencies external), `dist/styles.css` (precompiled, with the fonts inlined) and type declarations in `dist/types`. The apps in this repo import the library's source, so they do not need this build.
 
 ## Tests
 
-Every story is a test. `nx run ui:test` runs `vitest run` with Storybook's Vitest addon in headless Chromium (Playwright). Each story must:
+Every story is a test. `pnpm nx run @primepaw/ui:test` runs `vitest run` with Storybook's Vitest addon in headless Chromium (Playwright). Each story must:
 
 1. **Render** without throwing.
 2. **Pass its `play` function**, if it has one. Interactive stories have them: clicking Button, Checkbox and Switch; switching Tabs; opening and closing Dialog and DropdownMenu; submitting PromptInput; picking in IconPicker; adding a card to the Kanban board; expanding Reasoning; undoing from a toast; closing, reordering and using the menu of a TabStrip; opening folders, moving by keyboard and using the row menu of a FileTree; switching a Markdown FileView to its source; opening a fold and switching the layout of a DiffView; resizing with ResizeHandle; opening a ContextMenu.
@@ -78,12 +78,12 @@ Current exemptions:
 `libs/ui/components.json` points the shadcn CLI at this library. Pass `--cwd libs/ui`:
 
 ```bash
-devcontainer exec --workspace-folder . pnpm exec shadcn add progress --cwd libs/ui
-devcontainer exec --workspace-folder . pnpm exec shadcn add @ai-elements/sources --cwd libs/ui
-devcontainer exec --workspace-folder . pnpm exec shadcn add button --cwd libs/ui --diff src/components/ui/button.tsx   # compare with upstream
+scripts/devcontainer.sh pnpm exec shadcn add progress --cwd libs/ui
+scripts/devcontainer.sh pnpm exec shadcn add @ai-elements/sources --cwd libs/ui
+scripts/devcontainer.sh pnpm exec shadcn add button --cwd libs/ui --diff src/components/ui/button.tsx   # compare with upstream
 ```
 
-Always pass `--cwd libs/ui`. The app has no `components.json` of its own: it imports everything from `@primepaw/ui`.
+Always pass `--cwd libs/ui`. Neither app has a `components.json` of its own: both import everything from `@primepaw/ui`.
 
 - Files land in `src/components/ui` (or `src/components/ai-elements`). New npm dependencies are added to `libs/ui/package.json`.
 - Then export the component from `src/index.ts` and write a `*.stories.tsx` next to it.
@@ -94,11 +94,11 @@ Always pass `--cwd libs/ui`. The app has no `components.json` of its own: it imp
 
 Inside the library, import with `@ui/*` (→ `src/*`), for example `import { cn } from "@ui/lib/utils"`. That's the alias in `components.json`, so CLI output matches the code around it. It resolves through `tsconfig.json` `paths` and the `resolve.alias` in `vite.config.ts`, which Storybook also loads. After `tsc` emits declarations, `scripts/rewrite-dts-aliases.mjs` turns `@ui/` into relative paths so `dist/types` works standalone.
 
-The app's alias is `@/` (→ the root `src/`). The two don't overlap.
+Each app's own alias is `@/` (→ its `src/`). The two don't overlap.
 
 ## Using it
 
-The app at the repo root depends on it (`"@primepaw/ui": "workspace:*"`) and imports everything from `@primepaw/ui`. The package exports its source (`"."` → `src/index.ts`, `"./styles.css"`). With Tailwind v4, import the stylesheet once, in place of your own `@import "tailwindcss"`. It scans the library's sources for class names:
+`apps/web` and `apps/prototype` depend on it (`"@primepaw/ui": "workspace:*"`) and import everything from `@primepaw/ui`. The package exports its source (`"."` → `src/index.ts`, `"./styles.css"`). With Tailwind v4, import the stylesheet once, in place of your own `@import "tailwindcss"`. It scans the library's sources for class names:
 
 ```css
 @import "@primepaw/ui/styles.css";
@@ -106,7 +106,7 @@ The app at the repo root depends on it (`"@primepaw/ui": "workspace:*"`) and imp
 
 Without Tailwind, use the precompiled `libs/ui/dist/styles.css`.
 
-A Vite app that consumes the source also needs the `@ui/` alias (`{ find: /^@ui\//, replacement: "<repo>/libs/ui/src/" }`).
+An app that consumes the source also needs the `@ui/*` alias, because the library's files import each other through it. `apps/prototype` sets it in `vite.config.ts` and `tsconfig.json`. `apps/web` sets it in `tsconfig.json`, which its Vite config reads.
 
 Set the theme with `ThemeProvider`, or set `data-theme` and `data-appearance` on `<html>` yourself. Without a `data-theme`, Dark Modern applies.
 
@@ -120,9 +120,31 @@ import { Button, ThemeProvider, TooltipProvider } from "@primepaw/ui"
 </ThemeProvider>
 ```
 
+## Themes
+
+Themes are plain CSS files that set shadcn's tokens, plus a few extras:
+
+- `--success`, `--warning`, `--info` for status colors (`bg-success`, `text-warning`, …)
+- `--success-foreground`, `--warning-foreground` for those two colors as text (`text-success-foreground`). They meet 4.5:1 on the background and the sidebar in every theme, which `--success` and `--warning` don't
+- `--syntax-*` for code highlighting. Shiki uses a CSS-variables theme (`libs/ui/src/lib/syntax-theme.ts`), so code blocks re-color with the app theme.
+- `--radius`, so each theme can set its own corner shape
+
+Included themes: VS Code Dark Modern, VS Code Light Modern, Darcula, One Dark Pro, Nord.
+
+### Adding a theme
+
+Themes live in `libs/ui/src/themes`, so the apps and Storybook share them.
+
+1. Copy `libs/ui/src/themes/nord.css` to `libs/ui/src/themes/<id>.css` and change the selector to `[data-theme="<id>"]` and the values.
+2. Import it in `libs/ui/src/themes/index.css`.
+3. Add an entry to `libs/ui/src/themes/registry.ts` (label, family, `appearance`, swatch).
+4. If it's a **light** theme, add its id to the `light` list in the pre-paint script in `apps/prototype/index.html`.
+
+`ThemeProvider` stores the active theme in `localStorage` (`primepaw.theme`) and applies it as `data-theme` / `data-appearance` on `<html>`. Tailwind's `dark:` variant follows `data-appearance`.
+
 ## Design System bundle
 
-The Design System artifact (`design-system/` at the repo root, published at [claude.ai/artifact/5H2XcnffC5FCoSaVbk7TEF](https://claude.ai/artifact/5H2XcnffC5FCoSaVbk7TEF)) runs this library, not a copy of it. `pnpm design-system` (`nx run ui:design-system`) writes:
+The Design System artifact (`design-system/` at the repo root, published at [claude.ai/artifact/5H2XcnffC5FCoSaVbk7TEF](https://claude.ai/artifact/5H2XcnffC5FCoSaVbk7TEF)) runs this library, not a copy of it. `pnpm design-system` (`nx run @primepaw/ui:design-system`) writes:
 
 | File | From |
 | --- | --- |
@@ -141,7 +163,7 @@ It then renders every `components/<Name>/preview.html` in headless Chromium (`de
 
 ## Notes
 
-- Dependency versions match the root `package.json`, so pnpm resolves the app and the library to the same copies. Keep them in step when you upgrade.
+- A version that an app also uses comes from the catalog in `pnpm-workspace.yaml`, so pnpm resolves the apps and the library to the same copies.
 - `libs/ui/node_modules` holds pnpm's symlinks. The dev container keeps it in its own volume, like the root `node_modules`.
-- The repo compiles with TypeScript 7 (`@typescript/native`, which provides `tsc`). The `typescript` package is TypeScript 6, because Storybook's props tables and Nx plugins need the TypeScript JS API, which TS 7 doesn't have.
-- Nx targets are in `project.json` (`nx:run-commands`). `@nx/vite` isn't used because its project inference fails without the TS JS API.
+- The repo compiles with TypeScript 7 (`@typescript/native`, which provides `tsc`). The `typescript` package is TypeScript 6, because Storybook's props tables and `design-system/write-types.mjs` need the TypeScript JS API, which TS 7 doesn't have.
+- The Nx targets are the scripts in `package.json`, as [ADR 0002](../../docs/adr/0002-nx.md) sets out.

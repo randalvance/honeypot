@@ -6,6 +6,8 @@ Honeypot is early in development. The plan is a set of GitHub issues with the `e
 
 [The domain model](docs/domain.md) defines every term above and the data shape behind it.
 
+The design lives in this repo too. [The Primepaw design system](design-system/README.md) is the brand book, the tokens, and a guideline for each component. [`libs/ui`](libs/ui/README.md) is the component library with its Storybook, and [`apps/prototype`](apps/prototype/README.md) is a prototype of every screen on mock data. [ADR 0004](docs/adr/0004-ui-library.md) says how the three fit together.
+
 ## Develop
 
 You need Docker and the devcontainer CLI (`npm install --global @devcontainers/cli`). The container provides Node 22 and pnpm 10. The stack and its reasons are in [ADR 0001](docs/adr/0001-stack.md).
@@ -24,11 +26,14 @@ A run clones its project repo into a `workspace` folder next to the database and
 | Command | What it runs |
 | --- | --- |
 | `pnpm lint` | Biome lint and format check |
-| `pnpm typecheck` | `tsc` for the root and both apps |
-| `pnpm test` | Vitest server tests, including the restart test. The run tests need `git` |
+| `pnpm typecheck` | `tsc` for the root and every project |
+| `pnpm test` | Vitest server tests, including the restart test. The run tests need `git`. Also every Storybook story of `libs/ui` and the prototype's Playwright tests, both in five themes. Those two need Chromium |
 | `pnpm db:check` | Fails if a schema change has no migration |
 | `pnpm smoke` | The Playwright browser tests. Playwright runs Vite on port 5273, and each test starts its own server on port 4417 with a fresh database and a local GitHub stub |
+| `pnpm storybook` | Storybook for `libs/ui` on `http://127.0.0.1:6006` |
+| `pnpm prototype` | The prototype on `http://127.0.0.1:5180` |
+| `pnpm design-system` | Rebuilds the generated files in `design-system/` from `libs/ui` and renders every preview. CI fails when the committed files differ from a fresh build |
 
-[Nx](https://nx.dev) runs each app's `package.json` scripts as tasks. It caches `typecheck`, `test`, and `db:check`, so a rerun with no file changes replays the stored result. Nx hides the output of a task that passes. Add `--output-style=static` to see it. To run one app's script, use `pnpm nx run <project>:<script>`, such as `pnpm nx run @honeypot/server:test`. [ADR 0002](docs/adr/0002-nx.md) says why.
+[Nx](https://nx.dev) runs each project's `package.json` scripts as tasks. The projects are the two apps, `@primepaw/ui`, and `@primepaw/prototype`. Nx caches `typecheck`, `test`, `db:check`, `build`, and `build-storybook`, so a rerun with no file changes replays the stored result. Nx hides the output of a task that passes. Add `--output-style=static` to see it. To run one project's script, use `pnpm nx run <project>:<script>`, such as `pnpm nx run @honeypot/server:test`. [ADR 0002](docs/adr/0002-nx.md) says why.
 
 After you change a table in a `schema.ts` file, run `pnpm nx run @honeypot/server:db:generate` and commit the new migration.
