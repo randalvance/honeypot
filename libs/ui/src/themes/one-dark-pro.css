@@ -1,0 +1,62 @@
+/* One Dark Pro */
+[data-theme="one-dark-pro"] {
+  color-scheme: dark;
+  --radius: 0.375rem;
+
+  --background: #282c34;
+  --foreground: #abb2bf;
+  --card: #2c313a;
+  --card-foreground: #abb2bf;
+  --popover: #21252b;
+  --popover-foreground: #abb2bf;
+  --primary: #61afef;
+  --primary-foreground: #1e2127;
+  --secondary: #3e4452;
+  --secondary-foreground: #d7dae0;
+  --muted: #2c313a;
+  --muted-foreground: #a1a5ac; /* editor: #7f848e; adjusted for WCAG AA */
+  --accent: #2c313a;
+  --accent-foreground: #d7dae0;
+  --destructive: #e06c75;
+  --destructive-foreground: #edaaaf; /* text on destructive tints, for WCAG AA */
+
+  --border: #181a1f;
+  --input: #757b89; /* editor: #3e4452; adjusted for WCAG AA (3:1) */
+  --input-fill: #3e4452; /* field fills at 30–80%: the editor's input color */
+  --ring: #528bff;
+
+  --success: #98c379;
+  --success-foreground: #98c379; /* success as text, for WCAG AA on background and sidebar */
+  --warning: #e5c07b;
+  --warning-foreground: #e5c07b; /* warning as text, for WCAG AA on background and sidebar */
+  --info: #61afef;
+  --link: #61afef;
+
+
+  --chart-1: #61afef;
+  --chart-2: #98c379;
+  --chart-3: #e5c07b;
+  --chart-4: #c678dd;
+  --chart-5: #56b6c2;
+
+  --sidebar: #21252b;
+  --sidebar-foreground: #abb2bf;
+  --sidebar-primary: #61afef;
+  --sidebar-primary-foreground: #1e2127;
+  --sidebar-accent: #2c313a;
+  --sidebar-accent-foreground: #d7dae0;
+  --sidebar-border: #181a1f;
+  --sidebar-ring: #528bff;
+
+  --syntax-foreground: #abb2bf;
+  --syntax-background: #21252b;
+  --syntax-token-constant: #d19a66;
+  --syntax-token-string: #98c379;
+  --syntax-token-comment: #9398a0; /* editor: #7f848e; adjusted for WCAG AA */
+  --syntax-token-keyword: #c678dd;
+  --syntax-token-parameter: #e06c75;
+  --syntax-token-function: #61afef;
+  --syntax-token-string-expression: #98c379;
+  --syntax-token-punctuation: #abb2bf;
+  --syntax-token-link: #56b6c2;
+}

@@ -1,0 +1,19 @@
+<!-- @dsCard group="Factories" height=510 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>KanbanCard — preview</title></head>
+<body>
+<div id="root" class="p-4"></div>
+<script>
+  var P = window.Primepaw, L = P.Lucide, h = React.createElement;
+  function mount(el) {
+    ReactDOM.createRoot(document.getElementById('root')).render(h(P.TooltipProvider, { delayDuration: 0 }, el));
+  }
+mount(h('div', { className: 'flex w-72 flex-col gap-2' },
+    h(P.KanbanCard, { title: 'Fix flaky checkout e2e test', labels: ['bug', 'ci'], ticket: '#1436', updated: '12m', active: true, agent: { name: 'Tester', color: '#eab308' } }),
+    h(P.KanbanCard, { title: 'Currency switcher rounding', labels: ['bug'], ticket: '#1422', updated: '2h', needsYou: { icon: h(L.OctagonAlertIcon, { 'aria-hidden': true, className: 'size-3.5 text-destructive' }), href: '#' }, agent: { name: 'Tester', color: '#0891b2' } }),
+    h(P.KanbanCard, { title: 'Gift card balance check', labels: ['feature'], ticket: '#1439', updated: '38m', stopped: true, agent: { name: 'Planner', color: '#7c3aed' } }),
+    h(P.KanbanCard, { title: 'Upgrade to React 19.3', labels: ['chore'], ticket: '#1419', updated: '2d', ready: true })));
+</script>
+</body>
+</html>

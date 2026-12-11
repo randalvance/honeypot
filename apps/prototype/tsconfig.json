@@ -1,0 +1,40 @@
+{
+	"compilerOptions": {
+		"target": "es2023",
+		"lib": [
+			"es2023",
+			"dom"
+		],
+		"module": "esnext",
+		"moduleResolution": "bundler",
+		"types": [
+			"vite/client",
+			"node"
+		],
+		"jsx": "react-jsx",
+		"skipLibCheck": true,
+		"allowArbitraryExtensions": true,
+		"allowImportingTsExtensions": true,
+		"verbatimModuleSyntax": true,
+		"moduleDetection": "force",
+		"noEmit": true,
+		"noUnusedLocals": true,
+		"noUnusedParameters": true,
+		"erasableSyntaxOnly": true,
+		"noFallthroughCasesInSwitch": true,
+		"paths": {
+			"@/*": [
+				"./src/*"
+			],
+			"@ui/*": [
+				"../../libs/ui/src/*"
+			]
+		}
+	},
+	"include": [
+		"src",
+		"e2e",
+		"vite.config.ts",
+		"playwright.config.ts"
+	]
+}

@@ -1,0 +1,8 @@
+/*
+ * Tailwind, shadcn tokens, the five themes and fonts all come from @primepaw/ui
+ * (libs/ui/src/styles.css). Add app-only styles below.
+ */
+@import "@primepaw/ui/styles.css";
+
+/* Scan the app's own sources for class names. */
+@source "./";

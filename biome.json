@@ -12,6 +12,9 @@
 			"!**/*.md",
 			"!apps/server/drizzle/meta",
 			"!.impeccable",
+			"!design-system",
+			"!libs/ui",
+			"!apps/prototype",
 			"!.devcontainer/devcontainer-lock.json"
 		]
 	},

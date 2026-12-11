@@ -1,0 +1,33 @@
+<!-- @dsCard group="Forms" height=226 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Tabs — preview</title></head>
+<body>
+<div id="root" class="p-4"></div>
+<script>
+  var P = window.Primepaw, L = P.Lucide, h = React.createElement;
+  function mount(el) {
+    ReactDOM.createRoot(document.getElementById('root')).render(h(P.TooltipProvider, { delayDuration: 0 }, el));
+  }
+mount(h('div', { className: 'flex flex-col gap-6' },
+    h(P.Tabs, { defaultValue: 'edit' },
+      h(P.TabsList, null, h(P.TabsTrigger, { value: 'edit' }, 'Edit'), h(P.TabsTrigger, { value: 'preview' }, 'Preview')),
+      h(P.TabsContent, { value: 'edit', className: 'text-sm text-muted-foreground' }, 'Write the agent’s instructions.'),
+      h(P.TabsContent, { value: 'preview', className: 'text-sm text-muted-foreground' }, 'How the instructions render.')),
+    h(P.Tabs, { defaultValue: 'tools' },
+      h(P.TabsList, { variant: 'line' },
+        h(P.TabsTrigger, { value: 'tools' }, h(L.WrenchIcon), 'Tools'),
+        h(P.TabsTrigger, { value: 'env' }, 'Environment'),
+        h(P.TabsTrigger, { value: 'json' }, h(L.CodeIcon), 'mcp.json')),
+      h(P.TabsContent, { value: 'tools', className: 'text-sm text-muted-foreground' }, '12 tools'),
+      h(P.TabsContent, { value: 'env', className: 'text-sm text-muted-foreground' }, '2 variables'),
+      h(P.TabsContent, { value: 'json', className: 'text-sm text-muted-foreground' }, 'Raw config')),
+    h(P.Tabs, { defaultValue: 'files' },
+      h(P.TabsList, { variant: 'icon', 'aria-label': 'Panel view' },
+        h(P.TabsTrigger, { value: 'files', 'aria-label': 'Files' }, h(L.FolderTreeIcon)),
+        h(P.TabsTrigger, { value: 'git', 'aria-label': 'Git' }, h(L.GitBranchIcon))),
+      h(P.TabsContent, { value: 'files', className: 'text-sm text-muted-foreground' }, 'The files in this folder.'),
+      h(P.TabsContent, { value: 'git', className: 'text-sm text-muted-foreground' }, 'The branch and what changed on it.'))));
+</script>
+</body>
+</html>

@@ -1,0 +1,114 @@
+/*
+ * Everything in styles.css except the font files: Tailwind, shadcn tokens,
+ * the five themes and the base layer. For hosts that declare Geist and
+ * JetBrains Mono themselves (the design-system bundle, which gets them from
+ * tokens.json).
+ */
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "./themes/index.css";
+
+/* Scan the library's own sources for class names. */
+@source "./";
+/* Streamdown (used by AI Elements) ships Tailwind classes in its dist. */
+@source "../node_modules/streamdown/dist/*.js";
+
+@custom-variant dark (&:where([data-appearance="dark"], [data-appearance="dark"] *));
+
+:root {
+  /* Entity accents: fixed across themes. */
+  --entity-blue: #3b82f6;
+  --entity-cyan: #06b6d4;
+  --entity-emerald: #10b981;
+  --entity-lime: #84cc16;
+  --entity-yellow: #eab308;
+  --entity-orange: #f97316;
+  --entity-red: #ef4444;
+  --entity-pink: #ec4899;
+  --entity-purple: #a855f7;
+  --entity-slate: #64748b;
+  /* Dialog and sheet backdrop, same in every theme. */
+  --overlay: #0000001a;
+}
+
+@theme inline {
+  --font-heading: var(--font-sans);
+  --font-sans: 'Geist Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-info: var(--info);
+  --color-link: var(--link);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-input-fill: var(--input-fill);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-foreground: var(--foreground);
+  --color-background: var(--background);
+  --color-overlay: var(--overlay);
+  --color-entity-blue: var(--entity-blue);
+  --color-entity-cyan: var(--entity-cyan);
+  --color-entity-emerald: var(--entity-emerald);
+  --color-entity-lime: var(--entity-lime);
+  --color-entity-yellow: var(--entity-yellow);
+  --color-entity-orange: var(--entity-orange);
+  --color-entity-red: var(--entity-red);
+  --color-entity-pink: var(--entity-pink);
+  --color-entity-purple: var(--entity-purple);
+  --color-entity-slate: var(--entity-slate);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+  html {
+    @apply font-sans antialiased;
+  }
+  code,
+  kbd,
+  pre,
+  samp {
+    @apply font-mono;
+  }
+}

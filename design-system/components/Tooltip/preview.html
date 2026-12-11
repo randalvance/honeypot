@@ -1,0 +1,23 @@
+<!-- @dsCard group="Overlays" height=110 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Tooltip — preview</title></head>
+<body>
+<div id="root" class="p-4"></div>
+<script>
+  var P = window.Primepaw, L = P.Lucide, h = React.createElement;
+  function mount(el) {
+    ReactDOM.createRoot(document.getElementById('root')).render(h(P.TooltipProvider, { delayDuration: 0 }, el));
+  }
+mount(h('div', { className: 'flex items-center gap-24 px-8' },
+    h(P.Tooltip, { open: true },
+      h(P.TooltipTrigger, { asChild: true },
+        h(P.Button, { variant: 'ghost', size: 'icon-sm', className: 'rounded-full', 'aria-label': 'Dictate' }, h(L.MicIcon))),
+      h(P.TooltipContent, { side: 'bottom' }, 'Dictate')),
+    h(P.Tooltip, { open: true },
+      h(P.TooltipTrigger, { asChild: true },
+        h(P.Button, { variant: 'ghost', size: 'icon-sm', 'aria-label': 'New thread' }, h(L.PlusIcon))),
+      h(P.TooltipContent, { side: 'bottom' }, 'New thread', h(P.Kbd, null, '⌘N')))));
+</script>
+</body>
+</html>

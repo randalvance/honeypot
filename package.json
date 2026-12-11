@@ -7,7 +7,10 @@
 		"node": ">=22.22"
 	},
 	"scripts": {
-		"dev": "nx run-many -t dev",
+		"dev": "nx run-many -t dev --projects=@honeypot/server,@honeypot/web",
+		"prototype": "nx run @primepaw/prototype:dev",
+		"storybook": "nx run @primepaw/ui:storybook",
+		"design-system": "nx run @primepaw/ui:design-system",
 		"lint": "biome ci .",
 		"format": "biome check --write .",
 		"typecheck": "tsc && nx run-many -t typecheck",
@@ -17,7 +20,7 @@
 	},
 	"devDependencies": {
 		"@biomejs/biome": "2.6.4",
-		"@playwright/test": "1.64.1",
+		"@playwright/test": "catalog:",
 		"@types/node": "catalog:",
 		"nx": "24.0.3",
 		"typescript": "catalog:"

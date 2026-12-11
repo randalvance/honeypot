@@ -1,0 +1,49 @@
+<!-- @dsCard group="Files" height=400 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>FileTree — preview</title></head>
+<body>
+<div id="root" class="p-4"></div>
+<script>
+  var P = window.Primepaw, L = P.Lucide, h = React.createElement;
+  function mount(el) {
+    ReactDOM.createRoot(document.getElementById('root')).render(h(P.TooltipProvider, { delayDuration: 0 }, el));
+  }
+function Tree() {
+    var s = React.useState(['web', 'web/e2e', 'web/e2e/support']);
+    var open = s[0], setOpen = s[1];
+    var f = function (id, name, more) { return Object.assign({ id: id, name: name, kind: 'file' }, more); };
+    var d = function (id, name, children, more) { return Object.assign({ id: id, name: name, kind: 'folder', children: children }, more); };
+    var nodes = [
+      d('web', 'web', [
+        d('web/e2e', 'e2e', [
+          d('web/e2e/support', 'support', [f('web/e2e/support/auth.ts', 'auth.ts'), f('web/e2e/support/throttle.ts', 'throttle.ts', { change: 'added' })], { containsChanges: true }),
+          f('web/e2e/cart.spec.ts', 'cart.spec.ts'),
+          f('web/e2e/checkout.spec.ts', 'checkout.spec.ts', { change: 'modified' }),
+          f('web/e2e/slow-network.json', 'slow-network.json', { change: 'deleted' })
+        ], { containsChanges: true }),
+        d('web/node_modules', 'node_modules', undefined, { ignored: true }),
+        d('web/src', 'src'),
+        f('web/package.json', 'package.json'),
+        f('web/README.md', 'README.md')
+      ], { containsChanges: true, badge: h(React.Fragment, null, h(L.GitBranchIcon, { 'aria-hidden': true }), 'fix/flaky-checkout') }),
+      d('shared-ui', 'shared-ui', undefined, { badge: 'Folder' })
+    ];
+    var actions = function (node) {
+      var list = [
+        { id: 'editor', label: 'Open in VS Code', icon: L.ExternalLinkIcon, onSelect: function () {} },
+        { id: 'copy', label: 'Copy Path', icon: L.CopyIcon, separator: true, onSelect: function () {} },
+        { id: 'copy-relative', label: 'Copy Relative Path', icon: L.FileSymlinkIcon, onSelect: function () {} }
+      ];
+      return node.kind === 'file' ? [{ id: 'view', label: 'View File', icon: L.EyeIcon, onSelect: function () {} }].concat(list) : list;
+    };
+    return h('div', { className: 'w-[19rem] overflow-hidden rounded-lg border bg-sidebar' },
+      h(P.FileTree, {
+        'aria-label': 'Files', nodes: nodes, expanded: open, activeId: 'web/e2e/checkout.spec.ts', actions: actions,
+        onToggle: function (node, isOpen) { setOpen(isOpen ? open.concat(node.id) : open.filter(function (id) { return id !== node.id; })); }
+      }));
+  }
+  mount(h(Tree));
+</script>
+</body>
+</html>

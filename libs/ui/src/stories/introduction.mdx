@@ -1,0 +1,40 @@
+import { Meta } from "@storybook/addon-docs/blocks"
+
+<Meta title="Introduction" />
+
+# Primepaw UI
+
+The component library for **Primepaw**, an agentic development environment. You write what you want done, and Triage picks the
+workspace, agent and model. The interface is dense, quiet and theme-able: it wears the colors of the editor the person already uses.
+
+Use the **theme** menu in the toolbar to switch between Dark Modern (default), Light Modern, Darcula, One Dark Pro and Nord.
+
+## What's inside
+
+- **Foundations**: color tokens, type scale, radius and depth, and the curated icon set.
+- **Primitives**: the shadcn components (Radix, `radix-nova` style) the app is built from.
+- **AI Elements**: chat building blocks: message, conversation, prompt input, reasoning, tool calls, code blocks, shimmer and suggestions.
+- **Primepaw**: product components: entity icons, agent avatars, status dots, sections, page header, app mark and the factory board.
+- **Patterns**: the components composed into the app's screens.
+
+## Using it
+
+```tsx
+// In your CSS entry (replaces your own `@import "tailwindcss"`):
+@import "@primepaw/ui/styles.css";
+
+// In code:
+import { Button, ThemeProvider, StatusDot } from "@primepaw/ui"
+```
+
+Without Tailwind, import the precompiled `libs/ui/dist/styles.css` instead.
+
+New shadcn components go in with the CLI: `pnpm exec shadcn add <name> --cwd libs/ui` (inside the dev container).
+
+## Content rules
+
+- Speak to "you". Sentence case everywhere. Verbs first on buttons: "Add server", "Upload photo".
+- Ellipsis for things in progress: "Listening…", "Triaging your request…".
+- Be specific: name the file, the count and the next step. No exclamation marks, no emoji.
+- Code stays code: `search_ci_runs`, `#1436`, `PAW-84`.
+- Status always carries a word or icon as well as its color. Every icon-only button has an `aria-label`.
