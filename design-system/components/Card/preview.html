@@ -1,0 +1,23 @@
+<!-- @dsCard group="Display" height=230 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Card — preview</title></head>
+<body>
+<div id="root" class="p-4"></div>
+<script>
+  var P = window.Primepaw, L = P.Lucide, h = React.createElement;
+  function mount(el) {
+    ReactDOM.createRoot(document.getElementById('root')).render(h(P.TooltipProvider, { delayDuration: 0 }, el));
+  }
+mount(h(P.Card, { className: 'w-96' },
+    h(P.CardHeader, null,
+      h(P.CardTitle, null, 'Orders API'),
+      h(P.CardDescription, null, 'Go service behind /api/orders. Linked to Jira PAW.'),
+      h(P.CardAction, null, h(P.EntityIcon, { icon: 'server', color: '#10b981' }))),
+    h(P.CardContent, { className: 'text-sm text-muted-foreground' }, 'Paginate /orders with cursors is in review.'),
+    h(P.CardFooter, { className: 'justify-between' },
+      h('span', { className: 'text-xs text-muted-foreground' }, '3 agents · 2 MCP servers'),
+      h(P.Button, { size: 'sm', variant: 'outline' }, 'Open'))));
+</script>
+</body>
+</html>

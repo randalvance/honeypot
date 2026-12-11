@@ -9,7 +9,9 @@
 	"mounts": [
 		"source=honeypot-${devcontainerId}-node-modules,target=${localWorkspaceFolder}/node_modules,type=volume",
 		"source=honeypot-${devcontainerId}-server-node-modules,target=${localWorkspaceFolder}/apps/server/node_modules,type=volume",
-		"source=honeypot-${devcontainerId}-web-node-modules,target=${localWorkspaceFolder}/apps/web/node_modules,type=volume"
+		"source=honeypot-${devcontainerId}-web-node-modules,target=${localWorkspaceFolder}/apps/web/node_modules,type=volume",
+		"source=honeypot-${devcontainerId}-prototype-node-modules,target=${localWorkspaceFolder}/apps/prototype/node_modules,type=volume",
+		"source=honeypot-${devcontainerId}-ui-node-modules,target=${localWorkspaceFolder}/libs/ui/node_modules,type=volume"
 	],
 	"containerEnv": {
 		"npm_config_store_dir": "${localWorkspaceFolder}/node_modules/.pnpm-store"

@@ -1,0 +1,17 @@
+<!-- @dsCard group="Display" height=64 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Spinner — preview</title></head>
+<body>
+<div id="root" class="p-4"></div>
+<script>
+  var P = window.Primepaw, L = P.Lucide, h = React.createElement;
+  function mount(el) {
+    ReactDOM.createRoot(document.getElementById('root')).render(h(P.TooltipProvider, { delayDuration: 0 }, el));
+  }
+mount(h('div', { className: 'flex items-center gap-4' },
+    h('span', { className: 'flex items-center gap-2 text-xs text-muted-foreground' }, h(P.Spinner), 'Connecting to Sentry…'),
+    h(P.Button, { disabled: true, variant: 'outline' }, h(P.Spinner, { 'data-icon': 'inline-start' }), 'Saving')));
+</script>
+</body>
+</html>

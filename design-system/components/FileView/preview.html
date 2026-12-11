@@ -1,0 +1,25 @@
+<!-- @dsCard group="Files" height=330 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>FileView — preview</title></head>
+<body>
+<div id="root" class="p-4"></div>
+<script>
+  var P = window.Primepaw, L = P.Lucide, h = React.createElement;
+  function mount(el) {
+    ReactDOM.createRoot(document.getElementById('root')).render(h(P.TooltipProvider, { delayDuration: 0 }, el));
+  }
+var code = "import type { Page } from '@playwright/test'\n\nconst profiles = {\n  'slow-3g': { latency: 400, downloadThroughput: 50_000, uploadThroughput: 50_000 },\n  'fast-3g': { latency: 150, downloadThroughput: 180_000, uploadThroughput: 84_000 },\n}\n\n/** Slow the page's network down to a named profile. */\nexport async function throttle(page: Page, profile: keyof typeof profiles) {\n  const session = await page.context().newCDPSession(page)\n  await session.send('Network.emulateNetworkConditions', { offline: false, ...profiles[profile] })\n}";
+  mount(h('div', { className: 'flex h-[18rem] w-[44rem] overflow-hidden rounded-lg border' },
+    h(P.FileView, {
+      path: ['web', 'e2e', 'support', 'throttle.ts'],
+      change: 'added',
+      note: 'Tester updated this',
+      content: { type: 'code', code: code, language: 'typescript' },
+      actions: h(React.Fragment, null,
+        h(P.Button, { variant: 'ghost', size: 'xs' }, h(L.ExternalLinkIcon, { 'data-icon': 'inline-start' }), 'Open in VS Code'),
+        h(P.Button, { variant: 'ghost', size: 'icon-xs', 'aria-label': 'Actions for throttle.ts' }, h(L.EllipsisIcon)))
+    })));
+</script>
+</body>
+</html>

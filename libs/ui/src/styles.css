@@ -1,0 +1,12 @@
+/*
+ * @primepaw/ui styles: Tailwind v4, shadcn tokens, the five themes and fonts.
+ * Import once at your app's entry (it replaces your own `@import "tailwindcss"`):
+ *
+ *   @import "@primepaw/ui/styles.css";
+ *
+ * Set `data-theme` (and `data-appearance`) on <html>, or use ThemeProvider.
+ * Without one, Dark Modern applies.
+ */
+@import "./base.css";
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/jetbrains-mono";

@@ -1,0 +1,19 @@
+<!-- @dsCard group="Factories" height=360 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>KanbanColumn — preview</title></head>
+<body>
+<div id="root" class="p-4"></div>
+<script>
+  var P = window.Primepaw, L = P.Lucide, h = React.createElement;
+  function mount(el) {
+    ReactDOM.createRoot(document.getElementById('root')).render(h(P.TooltipProvider, { delayDuration: 0 }, el));
+  }
+mount(h('div', { className: 'flex items-start gap-3' },
+    h(P.KanbanColumn, { title: 'Implement', icon: L.CodeIcon, hint: 'Coder works in a worktree', footer: h(P.KanbanAddCard, { onAdd: function () {} }) },
+      h(P.KanbanCard, { title: 'Address autocomplete on checkout', labels: ['feature'], ticket: '#1431', updated: '5m', active: true, agent: { name: 'Coder', color: '#10b981' } }),
+      h(P.KanbanCard, { title: 'Retry webhook deliveries with backoff', ticket: 'PAW-91', updated: '1h', agent: { name: 'Coder', color: '#10b981' } })),
+    h(P.KanbanColumn, { title: 'Test', icon: L.FlaskConicalIcon, hint: 'Tester runs and writes tests', dropTarget: true })));
+</script>
+</body>
+</html>

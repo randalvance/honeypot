@@ -1,10 +1,8 @@
 import type { MemoryNote, Minion } from "@honeypot/server/api";
+import { Button, Input, Textarea } from "@primepaw/ui";
 import { useMutation } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 import { Field } from "@/components/field";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
 import { client, unwrap } from "@/lib/api";
 import { FormError } from "@/projects/form-error";
 

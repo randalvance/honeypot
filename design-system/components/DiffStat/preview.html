@@ -1,0 +1,26 @@
+<!-- @dsCard group="Files" height=120 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>DiffStat — preview</title></head>
+<body>
+<div id="root" class="p-4"></div>
+<script>
+  var P = window.Primepaw, L = P.Lucide, h = React.createElement;
+  function mount(el) {
+    ReactDOM.createRoot(document.getElementById('root')).render(h(P.TooltipProvider, { delayDuration: 0 }, el));
+  }
+mount(h('div', { className: 'flex flex-col gap-4' },
+    h('div', { className: 'flex items-center gap-6' },
+      h(P.DiffStat, { additions: 14, deletions: 9 }),
+      h(P.DiffStat, { additions: 12, deletions: 0 }),
+      h(P.DiffStat, { additions: 0, deletions: 48 }),
+      h(P.DiffStat, { additions: 0, deletions: 0 })),
+    h('ul', { className: 'w-80 divide-y rounded-lg border text-sm' },
+      [['e2e/checkout.spec.ts', 14, 9], ['e2e/support/throttle.ts', 12, 0]].map(function (r) {
+        return h('li', { key: r[0], className: 'flex items-center gap-2 px-3 py-1.5' },
+          h('code', { className: 'min-w-0 flex-1 truncate text-xs' }, r[0]),
+          h(P.DiffStat, { additions: r[1], deletions: r[2] }));
+      }))));
+</script>
+</body>
+</html>

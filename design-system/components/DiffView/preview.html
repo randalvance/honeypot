@@ -1,0 +1,26 @@
+<!-- @dsCard group="Files" height=420 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>DiffView — preview</title></head>
+<body>
+<div id="root" class="p-4"></div>
+<script>
+  var P = window.Primepaw, L = P.Lucide, h = React.createElement;
+  function mount(el) {
+    ReactDOM.createRoot(document.getElementById('root')).render(h(P.TooltipProvider, { delayDuration: 0 }, el));
+  }
+var before = "test('shows the order total with tax', async ({ page }) => {\n  await page.getByRole('button', { name: 'Checkout' }).click()\n  await page.waitForTimeout(2000)\n  const total = await page.getByTestId('order-total').textContent()\n  expect(total).toBe('$54.13')\n})\n\ntest('applies a promo code', async ({ page }) => {\n  await page.getByRole('button', { name: 'Checkout' }).click()\n  await page.getByLabel('Promo code').fill('WELCOME10')\n  await page.getByRole('button', { name: 'Apply' }).click()\n  await expect(page.getByText('10% off')).toBeVisible()\n})\n\ntest('completes with a saved card', async ({ page }) => {\n  await page.getByRole('button', { name: 'Checkout' }).click()\n  await page.getByRole('button', { name: 'Pay now' }).click()\n  await expect(page).toHaveURL(/orders/)\n})\n";
+var after = before
+  .replace("  await page.waitForTimeout(2000)\n  const total = await page.getByTestId('order-total').textContent()\n  expect(total).toBe('$54.13')", "  // The total is only right once the tax request has settled.\n  await page.waitForResponse((r) => r.url().includes('/api/tax') && r.ok())\n  await expect(page.getByTestId('order-total')).toHaveText('$54.13')")
+  .replace("  await expect(page).toHaveURL(/orders/)\n", "  await expect(page).toHaveURL(/orders/)\n  await expect(page.getByRole('heading', { name: 'Thanks for your order' })).toBeVisible()\n");
+  mount(h('div', { className: 'flex h-[24rem] w-[52rem] overflow-hidden rounded-lg border' },
+    h(P.DiffView, {
+      path: ['web', 'e2e', 'checkout.spec.ts'],
+      change: 'modified',
+      comparison: 'Working tree vs HEAD',
+      content: { type: 'text', before: before, after: after, language: 'typescript' },
+      actions: h(P.Button, { variant: 'ghost', size: 'xs' }, h(L.FileIcon, { 'data-icon': 'inline-start' }), 'View file')
+    })));
+</script>
+</body>
+</html>

@@ -1,0 +1,21 @@
+<!-- @dsCard group="Forms" height=120 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Checkbox — preview</title></head>
+<body>
+<div id="root" class="p-4"></div>
+<script>
+  var P = window.Primepaw, L = P.Lucide, h = React.createElement;
+  function mount(el) {
+    ReactDOM.createRoot(document.getElementById('root')).render(h(P.TooltipProvider, { delayDuration: 0 }, el));
+  }
+function row(id, props, label) {
+    return h('div', { className: 'flex items-center gap-2' }, h(P.Checkbox, Object.assign({ id: id }, props)), h(P.Label, { htmlFor: id }, label));
+  }
+  mount(h('div', { className: 'flex flex-col gap-3' },
+    row('tests', { defaultChecked: true }, 'Run tests before review'),
+    row('push', {}, 'Ask before pushing'),
+    row('merge', { disabled: true }, 'Merge without approval')));
+</script>
+</body>
+</html>

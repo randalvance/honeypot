@@ -1,0 +1,26 @@
+<!-- @dsCard group="Chat" height=300 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Message — preview</title></head>
+<body>
+<div id="root" class="p-4"></div>
+<script>
+  var P = window.Primepaw, L = P.Lucide, h = React.createElement;
+  function mount(el) {
+    ReactDOM.createRoot(document.getElementById('root')).render(h(P.TooltipProvider, { delayDuration: 0 }, el));
+  }
+var reply = 'This is in **Storefront Web**. The last 20 CI runs show `checkout.spec.ts` failing 6 times, always on the address autocomplete step.\n\nRouting to **Tester** to reproduce it with a fixed seed.';
+  mount(h('div', { className: 'flex w-[40rem] flex-col gap-6' },
+    h(P.Message, { from: 'user' }, h(P.MessageContent, null, h('p', null, 'Fix the flaky checkout e2e test'))),
+    h(P.Message, { from: 'assistant' },
+      h('div', { className: 'flex items-center gap-2 text-xs font-medium text-muted-foreground' },
+        h(P.AgentAvatar, { name: 'Triage', color: '#a855f7', size: 'sm' }), 'Triage'),
+      h(P.MessageContent, { className: 'w-full' }, h(P.MessageResponse, null, reply)),
+      h(P.MessageActions, null,
+        h(P.MessageAction, { tooltip: 'Copy' }, h(L.CopyIcon, { className: 'size-3.5' })),
+        h(P.MessageAction, { tooltip: 'Retry' }, h(L.RefreshCcwIcon, { className: 'size-3.5' })),
+        h(P.MessageAction, { tooltip: 'Good response' }, h(L.ThumbsUpIcon, { className: 'size-3.5' })),
+        h(P.MessageAction, { tooltip: 'Bad response' }, h(L.ThumbsDownIcon, { className: 'size-3.5' }))))));
+</script>
+</body>
+</html>

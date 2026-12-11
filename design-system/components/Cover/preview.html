@@ -1,0 +1,57 @@
+<!-- @dsCard height=288 -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Primepaw</title>
+<style>
+  html, body { margin:0; height:100%; }
+  body { background:var(--background); color:var(--foreground); font-family:var(--font-sans); overflow:hidden; }
+  .cover { position:relative; height:288px; overflow:hidden; }
+  .art { position:absolute; top:0; left:480px; width:480px; height:288px; overflow:hidden; }
+  .art svg { display:block; width:480px; height:288px; }
+  .primary { fill:var(--primary); }
+  .teal { fill:var(--chart-2); }
+  .clay { fill:var(--chart-5); }
+  .plum { fill:var(--chart-4); }
+  .tile { fill:var(--input); }
+  .cut { fill:var(--background); }
+  .col { rx:var(--radius-xl); }
+  .card { rx:var(--radius-lg); }
+  .words { position:absolute; left:var(--space-6); bottom:var(--space-6); max-width:440px; }
+  .name { margin:0; font-size:88px; line-height:.92; font-weight:600; letter-spacing:-.025em; color:var(--foreground); }
+  .tag { margin:var(--space-2) 0 0 4px; font-size:14px; line-height:20px; color:var(--muted-foreground); }
+</style>
+</head>
+<body>
+<div class="cover">
+<div class="art" aria-hidden="true">
+<svg viewBox="0 0 480 288" width="480" height="288">
+<!--
+  blocks      primary 136×196 slab bled off the top (the theme's accent, largest) · chart-2 136×128 · chart-5 152×220 bled off the right and bottom · chart-4 152×40 once · ≈30% of 960×288
+  arrangement three kanban columns side by side, a factory board in miniature: slabs are columns, gutters space-3, tops staggered like columns of unequal length
+  pattern     tiles cut by the radius tokens, from "dense, modular UI" and the KanbanCard: card-shaped tiles (radius-lg) cut out of each slab in background, plus loose tiles in input above and below
+  scales      column width 136 (kanban-column ÷ 2 − 8), gutters space-3 (12), card insets space-2 (8), card height control-md (32) and control-sm (28); corners radius-xl on slabs, radius-lg on cards
+-->
+<rect class="primary col" x="24" y="-12" width="136" height="196" rx="8.4"/>
+<rect class="cut card" x="32" y="96" width="120" height="32" rx="6"/>
+<rect class="cut card" x="32" y="136" width="120" height="40" rx="6"/>
+<rect class="tile card" x="24" y="196" width="136" height="32" rx="6"/>
+<rect class="tile card" x="24" y="236" width="96" height="28" rx="6"/>
+<rect class="tile card" x="172" y="24" width="136" height="32" rx="6"/>
+<rect class="teal col" x="172" y="68" width="136" height="128" rx="8.4"/>
+<rect class="cut card" x="180" y="148" width="120" height="40" rx="6"/>
+<rect class="tile card" x="172" y="208" width="136" height="28" rx="6"/>
+<rect class="plum card" x="320" y="12" width="152" height="40" rx="6"/>
+<rect class="clay col" x="320" y="64" width="172" height="236" rx="8.4"/>
+<rect class="cut card" x="328" y="72" width="136" height="32" rx="6"/>
+<rect class="cut card" x="328" y="112" width="136" height="32" rx="6"/>
+</svg>
+</div>
+<div class="words">
+<h1 class="name">Primepaw</h1>
+<p class="tag">An editor’s interface for agentic work.</p>
+</div>
+</div>
+</body>
+</html>

@@ -4,17 +4,17 @@ import type {
 	McpServerConfig,
 	SkillRef,
 } from "@honeypot/server/api";
+import {
+	Badge,
+	Button,
+	Input,
+	NativeSelect,
+	NativeSelectOption,
+	Textarea,
+} from "@primepaw/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Field } from "@/components/field";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import {
-	NativeSelect,
-	NativeSelectOption,
-} from "@/components/ui/native-select";
-import { Textarea } from "@/components/ui/textarea";
 import { ApiRequestError } from "@/lib/api";
 import { agentQueries } from "@/lib/queries";
 import { FormError } from "@/projects/form-error";

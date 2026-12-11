@@ -1,0 +1,22 @@
+<!-- @dsCard group="Navigation" height=120 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>PageHeader — preview</title></head>
+<body>
+<div id="root" class=""></div>
+<script>
+  var P = window.Primepaw, L = P.Lucide, h = React.createElement;
+  function mount(el) {
+    ReactDOM.createRoot(document.getElementById('root')).render(h(P.TooltipProvider, { delayDuration: 0 }, el));
+  }
+mount(h(P.SidebarProvider, { className: 'min-h-0' },
+    h('div', { className: 'w-full' },
+      h(P.PageHeader, null,
+        h(P.PageTitle, { count: 8 }, 'MCP servers'),
+        h(P.Button, { size: 'sm', className: 'ml-auto' }, h(L.PlusIcon, { 'data-icon': 'inline-start' }), 'Add server')),
+      h(P.PageHeader, { sidebarTrigger: false },
+        h(P.EntityIcon, { icon: 'factory', color: '#f97316', size: 'sm' }),
+        h(P.PageTitle, null, 'Bug bash')))));
+</script>
+</body>
+</html>

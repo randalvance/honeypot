@@ -1,0 +1,21 @@
+<!-- @dsCard group="Display" height=72 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Badge — preview</title></head>
+<body>
+<div id="root" class="p-4"></div>
+<script>
+  var P = window.Primepaw, L = P.Lucide, h = React.createElement;
+  function mount(el) {
+    ReactDOM.createRoot(document.getElementById('root')).render(h(P.TooltipProvider, { delayDuration: 0 }, el));
+  }
+mount(h('div', { className: 'flex flex-wrap items-center gap-2' },
+    h(P.Badge, null, 'Default'),
+    h(P.Badge, { variant: 'secondary' }, 'frontend'),
+    h(P.Badge, { variant: 'outline' }, 'PAW-84'),
+    h(P.Badge, { variant: 'destructive' }, h(L.CircleXIcon, { 'data-icon': 'inline-start' }), 'Error'),
+    h(P.Badge, { variant: 'ghost' }, 'Ghost'),
+    h(P.Badge, { variant: 'link' }, 'Link')));
+</script>
+</body>
+</html>

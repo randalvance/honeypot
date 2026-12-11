@@ -18,7 +18,7 @@ Honeypot keeps the proposed stack. This ADR adds the parts the proposal left ope
 
 | Concern | Choice |
 | --- | --- |
-| Workspace | pnpm workspaces with two apps, `apps/server` and `apps/web`. There is no shared package. Nx runs the tasks, as [ADR 0002](0002-nx.md) records. |
+| Workspace | pnpm workspaces with two apps, `apps/server` and `apps/web`. There is no shared package. Nx runs the tasks, as [ADR 0002](0002-nx.md) records. [ADR 0004](0004-ui-library.md) later added a UI library and a prototype app. |
 | Runtime | Node 22.22 or later. React Router 8.5 needs 22.22. The server runs its TypeScript source with Node's built-in type stripping, so there is no build step and no `tsx`. |
 | Language | TypeScript 7.0 in strict mode, with `verbatimModuleSyntax` and `erasableSyntaxOnly`. |
 | Server | Hono on `@hono/node-server`. The server binds to `127.0.0.1` only. |

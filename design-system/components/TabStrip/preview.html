@@ -1,0 +1,44 @@
+<!-- @dsCard group="Navigation" height=130 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>TabStrip — preview</title></head>
+<body>
+<div id="root" class="p-4"></div>
+<script>
+  var P = window.Primepaw, L = P.Lucide, h = React.createElement;
+  function mount(el) {
+    ReactDOM.createRoot(document.getElementById('root')).render(h(P.TooltipProvider, { delayDuration: 0 }, el));
+  }
+function Strip() {
+    var s = React.useState({ order: ['conversation', 'spec', 'throttle', 'config'], value: 'spec' });
+    var state = s[0], set = s[1];
+    var all = {
+      conversation: { id: 'conversation', label: 'Conversation', icon: h(L.MessageSquareIcon, { 'aria-hidden': true }), closable: false, indicator: 'needs-you' },
+      spec: { id: 'spec', label: 'checkout.spec.ts', icon: h(P.FileTypeGlyph, { name: 'checkout.spec.ts', 'aria-hidden': true }) },
+      throttle: { id: 'throttle', label: 'throttle.ts', icon: h(P.FileTypeGlyph, { name: 'throttle.ts', 'aria-hidden': true }), indicator: 'activity', indicatorLabel: 'Changed since you looked' },
+      config: { id: 'config', label: 'playwright.config.ts', icon: h(P.FileTypeGlyph, { name: 'playwright.config.ts', 'aria-hidden': true }), preview: true }
+    };
+    var close = function (ids) {
+      var order = state.order.filter(function (id) { return ids.indexOf(id) < 0 || id === 'conversation'; });
+      set({ order: order, value: order.indexOf(state.value) < 0 ? order[order.length - 1] : state.value });
+    };
+    return h('div', { className: 'w-[44rem] overflow-hidden rounded-lg border' },
+      h(P.TabStrip, {
+        id: 'ds-tabs', 'aria-label': 'Conversation and open files',
+        tabs: state.order.map(function (id) { return all[id]; }),
+        value: state.value,
+        onValueChange: function (value) { set({ order: state.order, value: value }); },
+        onClose: function (id) { close([id]); },
+        onCloseOthers: function (id) { close(state.order.filter(function (o) { return o !== id; })); },
+        onCloseAll: function () { close(state.order); },
+        onReorder: function (order) { set({ order: order, value: state.value }); }
+      }),
+      state.order.map(function (id) {
+        return h(P.TabStripPanel, { key: id, stripId: 'ds-tabs', tabId: id, hidden: id !== state.value, className: 'p-4 text-sm text-muted-foreground' },
+          id === 'conversation' ? 'Messages and the composer.' : 'The contents of ' + all[id].label + '.');
+      }));
+  }
+  mount(h(Strip));
+</script>
+</body>
+</html>

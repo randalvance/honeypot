@@ -1,7 +1,6 @@
 import type { StreamStatus } from "@honeypot/server/events";
+import { Badge, Button } from "@primepaw/ui";
 import { NavLink, Outlet } from "react-router";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { useStreamStatus } from "@/lib/server-events";
 import { sections } from "@/sections";
 

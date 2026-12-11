@@ -1,0 +1,19 @@
+<!-- @dsCard group="Chat" height=200 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Reasoning — preview</title></head>
+<body>
+<div id="root" class="p-4"></div>
+<script>
+  var P = window.Primepaw, L = P.Lucide, h = React.createElement;
+  function mount(el) {
+    ReactDOM.createRoot(document.getElementById('root')).render(h(P.TooltipProvider, { delayDuration: 0 }, el));
+  }
+mount(h('div', { className: 'flex w-[40rem] flex-col gap-4' },
+    h(P.Reasoning, { duration: 4, defaultOpen: true },
+      h(P.ReasoningTrigger),
+      h(P.ReasoningContent, null, 'The failure only happens when the autocomplete request is slower than the 300ms debounce. That points at a race, not the selector.')),
+    h(P.Reasoning, { isStreaming: true }, h(P.ReasoningTrigger), h(P.ReasoningContent, null, 'Checking recent CI runs…'))));
+</script>
+</body>
+</html>
