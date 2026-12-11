@@ -69,12 +69,18 @@ export function diffLines(before: string, after: string): DiffLine[] {
 		// Longest common subsequence, filled from the end so it can be read from the start.
 		const width = m + 1;
 		const table = new Uint32Array((n + 1) * width);
+		const cell = (i: number, j: number) => {
+			const value = table[i * width + j];
+			if (value === undefined)
+				throw new Error(`The diff table has no cell ${i},${j}`);
+			return value;
+		};
 		for (let i = n - 1; i >= 0; i--) {
 			for (let j = m - 1; j >= 0; j--) {
 				table[i * width + j] =
 					a[start + i] === b[start + j]
-						? table[(i + 1) * width + j + 1] + 1
-						: Math.max(table[(i + 1) * width + j], table[i * width + j + 1]);
+						? cell(i + 1, j + 1) + 1
+						: Math.max(cell(i + 1, j), cell(i, j + 1));
 			}
 		}
 		let i = 0;
@@ -84,7 +90,7 @@ export function diffLines(before: string, after: string): DiffLine[] {
 				out.push({ type: "same", before: start + i, after: start + j });
 				i++;
 				j++;
-			} else if (table[(i + 1) * width + j] >= table[i * width + j + 1]) {
+			} else if (cell(i + 1, j) >= cell(i, j + 1)) {
 				out.push({ type: "removed", before: start + i++ });
 			} else {
 				out.push({ type: "added", after: start + j++ });
@@ -634,24 +640,22 @@ function Lines({
 	/** Side by side: a removed line sits next to the added line that replaced it. */
 	const splitRows = (run: DiffLine[], keyBase: string) => {
 		const rows: React.ReactNode[] = [];
-		let i = 0;
-		while (i < run.length) {
-			const line = run[i];
-			if (line.type === "same") {
-				rows.push(splitRow(line, line, `${keyBase}-${i}`));
-				i++;
-				continue;
-			}
-			const removed: DiffLine[] = [];
-			const added: DiffLine[] = [];
-			while (i < run.length && run[i].type !== "same") {
-				if (run[i].type === "removed") removed.push(run[i]);
-				else added.push(run[i]);
-				i++;
-			}
+		let removed: DiffLine[] = [];
+		let added: DiffLine[] = [];
+		const pair = (end: number) => {
 			for (let k = 0; k < Math.max(removed.length, added.length); k++)
-				rows.push(splitRow(removed[k], added[k], `${keyBase}-${i}-${k}`));
+				rows.push(splitRow(removed[k], added[k], `${keyBase}-${end}-${k}`));
+			removed = [];
+			added = [];
+		};
+		for (const [i, line] of run.entries()) {
+			if (line.type === "same") {
+				pair(i);
+				rows.push(splitRow(line, line, `${keyBase}-${i}`));
+			} else if (line.type === "removed") removed.push(line);
+			else added.push(line);
 		}
+		pair(run.length);
 		return rows;
 	};
 

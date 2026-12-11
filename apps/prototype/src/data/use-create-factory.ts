@@ -9,11 +9,13 @@ import type { Factory } from "./types";
 export function useCreateFactory() {
 	const { factories, workspaces } = useStore();
 	return () => {
+		const color = accentColors[factories.items.length % accentColors.length];
+		if (!color) throw new Error("No accent colors to give a factory");
 		const f: Factory = {
 			id: `fac-${uid()}`,
 			name: "New factory",
 			icon: "factory",
-			color: accentColors[factories.items.length % accentColors.length],
+			color,
 			enabled: false,
 			workspaceId: workspaces.items[0]?.id ?? "",
 			cards: [],

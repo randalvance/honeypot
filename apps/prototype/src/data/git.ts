@@ -763,7 +763,9 @@ const checkLog = (
 			};
 
 const published = (s: ScriptedPullRequest): PullRequest => {
-	const github = repos[s.folder].github;
+	const facts = repos[s.folder];
+	if (!facts) throw new Error(`No mock repo for ${s.folder}`);
+	const github = facts.github;
 	const { folder: _folder, opened, ended, hidden: _hidden, ...rest } = s;
 	return {
 		...rest,
@@ -885,8 +887,10 @@ export const diffTabId = (rootId: string, scope: DiffScope, path: string) =>
 export const parseDiffTab = (
 	id: string,
 ): { rootId: string; scope: DiffScope; path: string } | null => {
-	const m = /^diff:([^:]+):([^:]+):(.+)$/.exec(id);
-	return m ? { rootId: m[1], scope: m[2] as DiffScope, path: m[3] } : null;
+	const [, rootId, scope, path] = /^diff:([^:]+):([^:]+):(.+)$/.exec(id) ?? [];
+	return rootId && scope && path
+		? { rootId, scope: scope as DiffScope, path }
+		: null;
 };
 
 /** How a loaded diff is filed. */

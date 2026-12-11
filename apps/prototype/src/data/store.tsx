@@ -553,6 +553,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 									factoryColumns.length - 1,
 								)
 							];
+						if (!next) throw new Error(`No factory column after ${c.column}`);
 						return {
 							...c,
 							column: next,

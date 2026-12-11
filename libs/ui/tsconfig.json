@@ -1,24 +1,17 @@
 {
+	"extends": "../../tsconfig.base.json",
 	"compilerOptions": {
-		"target": "es2023",
-		"lib": ["ES2023", "DOM", "DOM.Iterable"],
 		"module": "esnext",
 		"moduleResolution": "bundler",
-		"types": ["vite/client"],
+		"lib": ["es2023", "dom", "dom.iterable"],
 		"jsx": "react-jsx",
-		"skipLibCheck": true,
+		"types": ["vite/client"],
 		"allowArbitraryExtensions": true,
-		"verbatimModuleSyntax": true,
 		"moduleDetection": "force",
-		"noEmit": true,
-		"strict": true,
 		"noUnusedLocals": true,
 		"noUnusedParameters": true,
-		"erasableSyntaxOnly": true,
 		"noFallthroughCasesInSwitch": true,
-		"paths": {
-			"@ui/*": ["./src/*"]
-		}
+		"paths": { "@ui/*": ["./src/*"] }
 	},
 	"include": [
 		".storybook",

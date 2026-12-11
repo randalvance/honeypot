@@ -139,9 +139,10 @@ export const Unified: Story = {
 			canvas.getByText("7 lines added, 3 lines removed"),
 		).toBeInTheDocument();
 
-		const fold = canvas.getAllByRole("button", {
+		const [fold] = canvas.getAllByRole("button", {
 			name: /Show \d+ unchanged lines/,
-		})[0];
+		});
+		if (!fold) throw new Error("No fold button in the unified diff");
 		await userEvent.click(fold);
 		await waitFor(() =>
 			expect(canvas.getByText(/applies a promo code/)).toBeVisible(),

@@ -181,8 +181,11 @@ export function InboxPage({ tab, id }: { tab: InboxTab; id?: string }) {
 		}
 		return [...groups.values()]
 			.map((g) => g.sort((a, b) => b.createdAt - a.createdAt))
-			.sort((a, b) => b[0].createdAt - a[0].createdAt)
-			.map((group) => ({ id: group[0].id, item: group[0], group }));
+			.flatMap((group) => {
+				const [latest] = group;
+				return latest ? [{ id: latest.id, item: latest, group }] : [];
+			})
+			.sort((a, b) => b.item.createdAt - a.item.createdAt);
 	}, [inbox, tab, workspaceId, kinds]);
 
 	// The row the id names. An update id may be an older one inside a group.

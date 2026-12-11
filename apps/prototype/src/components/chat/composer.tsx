@@ -56,6 +56,7 @@ function ComposerInner({
 		if (!listening) return;
 		const t = window.setTimeout(() => {
 			const said = dictations[Math.floor(Math.random() * dictations.length)];
+			if (said === undefined) throw new Error("No mock dictation to play");
 			textInput.setInput(textInput.value ? `${textInput.value} ${said}` : said);
 			setListening(false);
 		}, 2200);

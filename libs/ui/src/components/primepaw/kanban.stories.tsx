@@ -93,30 +93,37 @@ export const Minimal: Story = {
 	args: { labels: [], ticket: undefined, agent: undefined, updated: undefined },
 };
 
-const columns = [
-	{
+const columns = {
+	todo: {
 		title: "Todo",
 		icon: ListTodoIcon,
 		hint: "Pulled from the workspace's tracker",
 	},
-	{
+	plan: {
 		title: "Plan",
 		icon: CircleDashedIcon,
 		hint: "Planner writes the implementation plan",
 	},
-	{ title: "Implement", icon: CodeIcon, hint: "Coder works in a worktree" },
-	{ title: "Review", icon: EyeIcon, hint: "Reviewer checks the diff" },
-	{
+	implement: {
+		title: "Implement",
+		icon: CodeIcon,
+		hint: "Coder works in a worktree",
+	},
+	review: { title: "Review", icon: EyeIcon, hint: "Reviewer checks the diff" },
+	test: {
 		title: "Test",
 		icon: FlaskConicalIcon,
 		hint: "Tester runs and writes tests",
 	},
-	{ title: "Merge", icon: GitMergeIcon, hint: "Ready to merge" },
-];
+	merge: { title: "Merge", icon: GitMergeIcon, hint: "Ready to merge" },
+};
 
 export const Column: StoryObj<typeof KanbanColumn> = {
 	render: () => (
-		<KanbanColumn {...columns[2]} footer={<KanbanAddCard onAdd={fn()} />}>
+		<KanbanColumn
+			{...columns.implement}
+			footer={<KanbanAddCard onAdd={fn()} />}
+		>
 			<KanbanCard
 				key="a"
 				title="Fix the flaky checkout e2e test"
@@ -138,7 +145,7 @@ export const Column: StoryObj<typeof KanbanColumn> = {
 };
 
 export const EmptyColumn: StoryObj<typeof KanbanColumn> = {
-	render: () => <KanbanColumn {...columns[4]} />,
+	render: () => <KanbanColumn {...columns.test} />,
 };
 
 function BoardDemo() {
@@ -150,7 +157,7 @@ function BoardDemo() {
 		<div className="overflow-x-auto">
 			<div className="flex min-w-max gap-3 p-3">
 				<KanbanColumn
-					{...columns[0]}
+					{...columns.todo}
 					footer={<KanbanAddCard onAdd={(t) => setTodo((xs) => [...xs, t])} />}
 				>
 					{todo.map((t, i) => (
@@ -163,7 +170,7 @@ function BoardDemo() {
 						/>
 					))}
 				</KanbanColumn>
-				<KanbanColumn {...columns[1]}>
+				<KanbanColumn {...columns.plan}>
 					<KanbanCard
 						key="p"
 						title="Split the orders service"
@@ -174,7 +181,7 @@ function BoardDemo() {
 						active
 					/>
 				</KanbanColumn>
-				<KanbanColumn {...columns[2]}>
+				<KanbanColumn {...columns.implement}>
 					<KanbanCard
 						key="c"
 						title="Fix the flaky checkout e2e test"
@@ -185,7 +192,7 @@ function BoardDemo() {
 						active
 					/>
 				</KanbanColumn>
-				<KanbanColumn {...columns[3]} dropTarget>
+				<KanbanColumn {...columns.review} dropTarget>
 					<KanbanCard
 						key="r"
 						title="Session token refactor"
@@ -203,8 +210,8 @@ function BoardDemo() {
 						}}
 					/>
 				</KanbanColumn>
-				<KanbanColumn {...columns[4]} />
-				<KanbanColumn {...columns[5]}>
+				<KanbanColumn {...columns.test} />
+				<KanbanColumn {...columns.merge}>
 					<KanbanCard
 						key="m"
 						title="Add pagination to the orders endpoint"

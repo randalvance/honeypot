@@ -225,8 +225,10 @@ function QuestionField({
 		if (!step) return;
 		e.preventDefault();
 		const next = (i + step + options.length) % options.length;
+		const option = options[next];
+		if (!option) return;
 		refs.current[next]?.focus();
-		onChange({ ...answer, optionIds: [options[next].id] });
+		onChange({ ...answer, optionIds: [option.id] });
 	};
 
 	return (

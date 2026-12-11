@@ -241,7 +241,8 @@ export function TabStrip({
 		if (e.target !== e.currentTarget) return;
 		const go = (to: number) => {
 			e.preventDefault();
-			select(order[(to + order.length) % order.length], true);
+			const id = order[(to + order.length) % order.length];
+			if (id !== undefined) select(id, true);
 		};
 		if (e.key === "ArrowRight") go(index + 1);
 		else if (e.key === "ArrowLeft") go(index - 1);
@@ -300,6 +301,7 @@ export function TabStrip({
 					if (!dragId || e.target !== e.currentTarget) return;
 					e.preventDefault();
 					const last = order[order.length - 1];
+					if (last === undefined) return;
 					if (drop?.id !== last || drop.side !== "after")
 						setDrop({ id: last, side: "after" });
 				}}

@@ -1048,8 +1048,11 @@ export function mockTriageReply(
 		(/token|component|storybook/.test(p) &&
 			workspaces.find((w) => w.id === "ws-design")) ||
 		workspaces[0];
+	if (!ws) throw new Error("The mock data has no workspaces");
 	const agent = agents.find((a) => a.id === agentId) ?? agents[0];
+	if (!agent) throw new Error("The mock data has no agents");
 	const model = models.find((m) => m.id === agent.modelId) ?? models[0];
+	if (!model) throw new Error("The mock data has no models");
 	return {
 		workspaceId: ws.id,
 		agentId: agent.id,

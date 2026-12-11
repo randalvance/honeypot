@@ -38,12 +38,16 @@ export function AgentsPage({ id }: { id?: string }) {
 	}, [selected, agents.items]);
 
 	const create = () => {
+		const color = accentColors[agents.items.length % accentColors.length];
+		if (!color) throw new Error("No accent colors to give an agent");
+		const model = models[1];
+		if (!model) throw new Error("The mock data has no second model");
 		const agent: Agent = {
 			id: `ag-${uid()}`,
 			name: "New agent",
 			description: "",
-			color: accentColors[agents.items.length % accentColors.length],
-			modelId: models[1].id,
+			color,
+			modelId: model.id,
 			systemPrompt: "",
 			skillIds: [],
 			mcpServerIds: [],

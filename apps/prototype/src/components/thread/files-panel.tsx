@@ -145,7 +145,9 @@ export function FilesPanel({
 	/* The full tree */
 
 	const expanded = useMemo(
-		() => tabs.expanded ?? (roots.length > 1 ? [nodeId(roots[0].id, "")] : []),
+		() =>
+			tabs.expanded ??
+			(roots.length > 1 && roots[0] ? [nodeId(roots[0].id, "")] : []),
 		[tabs.expanded, roots],
 	);
 	const rootOf = (id: string) => roots.find((r) => r.id === id);

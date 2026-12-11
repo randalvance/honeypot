@@ -271,7 +271,7 @@ export function FileTree({
 				}
 				return done(
 					focusable[at + 1]?.parentId === node.id
-						? focusable[at + 1].key
+						? focusable[at + 1]?.key
 						: undefined,
 				);
 			case "ArrowLeft":

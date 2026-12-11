@@ -44,7 +44,7 @@ export function parseRoute(hash: string): Route {
 		case "t":
 			return a ? { name: "thread", id: a } : { name: "home" };
 		case "inbox":
-			return (inboxTabs as readonly string[]).includes(a)
+			return a !== undefined && (inboxTabs as readonly string[]).includes(a)
 				? { name: "inbox", tab: a as InboxTab, id: b || undefined }
 				: { name: "inbox", tab: "needs" };
 		case "factories":
@@ -54,7 +54,10 @@ export function parseRoute(hash: string): Route {
 				cardId: (a && b) || undefined,
 			};
 		case "settings":
-			if ((settingsSections as readonly string[]).includes(a))
+			if (
+				a !== undefined &&
+				(settingsSections as readonly string[]).includes(a)
+			)
 				return { name: a as SettingsSection, id: b || undefined };
 			return { name: "settings" };
 		default:

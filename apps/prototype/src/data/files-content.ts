@@ -530,11 +530,11 @@ const pascal = (name: string) =>
 		.replace(/\.[^.]+$/, "")
 		.split(/[^a-zA-Z0-9]+/)
 		.filter(Boolean)
-		.map((w) => w[0].toUpperCase() + w.slice(1))
+		.map((w) => w.charAt(0).toUpperCase() + w.slice(1))
 		.join("");
 const camel = (name: string) => {
 	const p = pascal(name);
-	return p ? p[0].toLowerCase() + p.slice(1) : "value";
+	return p ? p.charAt(0).toLowerCase() + p.slice(1) : "value";
 };
 
 /** Plausible contents for a file nobody wrote out by hand, from its path. */

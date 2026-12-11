@@ -41,9 +41,11 @@ export const Sizes: Story = {
 export const Accents: Story = {
 	render: (args) => (
 		<div className="flex flex-wrap gap-2">
-			{Object.values(entityColors).map((c, i) => (
-				<EntityIcon key={c} {...args} color={c} icon={iconNames[i * 3]} />
-			))}
+			{Object.values(entityColors).map((c, i) => {
+				const icon = iconNames[i * 3];
+				if (!icon) throw new Error(`No icon for accent ${c}`);
+				return <EntityIcon key={c} {...args} color={c} icon={icon} />;
+			})}
 		</div>
 	),
 };

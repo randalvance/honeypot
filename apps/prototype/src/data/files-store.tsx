@@ -126,6 +126,12 @@ interface FilesValue {
 	loadChanges: (diskId: string) => void;
 }
 
+function firstEditor(): Editor {
+	const [editor] = editors;
+	if (!editor) throw new Error("The mock data has no editors");
+	return editor;
+}
+
 const FilesContext = createContext<FilesValue | null>(null);
 
 export function FilesProvider({ children }: { children: React.ReactNode }) {
@@ -133,7 +139,7 @@ export function FilesProvider({ children }: { children: React.ReactNode }) {
 	const route = useRoute();
 	const viewing = route.name === "thread" ? route.id : null;
 
-	const [editorId, setEditorId] = useState(editors[0].id);
+	const [editorId, setEditorId] = useState(firstEditor().id);
 	const [panel, setPanel] = useState<FilesValue["panel"]>({
 		open: false,
 		width: PANEL_DEFAULT,
@@ -263,7 +269,7 @@ export function FilesProvider({ children }: { children: React.ReactNode }) {
 				for (const key of Object.keys(now.folders)) {
 					if (
 						!key.startsWith(`${event.diskId}|`) ||
-						now.folders[key].status !== "ready"
+						now.folders[key]?.status !== "ready"
 					)
 						continue;
 					const path = key.slice(event.diskId.length + 1);
@@ -507,7 +513,7 @@ export function FilesProvider({ children }: { children: React.ReactNode }) {
 
 	const value = useMemo<FilesValue>(
 		() => ({
-			editor: editors.find((e) => e.id === editorId) ?? editors[0],
+			editor: editors.find((e) => e.id === editorId) ?? firstEditor(),
 			setEditor,
 			panel,
 			setPanelOpen,

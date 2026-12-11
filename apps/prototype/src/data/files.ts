@@ -363,7 +363,7 @@ const worktreeDisk = (folder: string, branch: string) => `${folder}#${branch}`;
 function diskFor(id: string): Disk | undefined {
 	const known = disks.get(id);
 	if (known) return known;
-	const [folder, branch] = id.split("#");
+	const { folder, branch } = diskParts(id);
 	const make = baseDisks[folder];
 	if (!make) return undefined;
 	const disk: Disk = {
@@ -757,7 +757,7 @@ export function resolveFileRef(
 		for (const p of paths)
 			if (p.endsWith(`/${wanted}`)) matches.push({ rootId: root.id, path: p });
 	}
-	return matches.length === 1 ? matches[0] : null;
+	return matches.length === 1 ? (matches[0] ?? null) : null;
 }
 
 /* ── Watching: an agent writing while you look ────────────────────────── */
@@ -935,10 +935,14 @@ const versionOf = (
 };
 
 /** The folder a disk is a copy of, and the branch it is on when it is a worktree. */
-export const diskParts = (diskId: string) => {
-	const [folder, branch] = diskId.split("#");
-	return { folder, branch: branch as string | undefined };
-};
+export function diskParts(diskId: string): {
+	folder: string;
+	branch: string | undefined;
+} {
+	const at = diskId.indexOf("#");
+	if (at === -1) return { folder: diskId, branch: undefined };
+	return { folder: diskId.slice(0, at), branch: diskId.slice(at + 1) };
+}
 
 /**
  * A file at the three points Git compares: `base` is the branch point (the
@@ -1027,8 +1031,8 @@ export const CONVERSATION = "conversation";
 
 export const fileTabId = (ref: FileRef) => `file:${ref.rootId}:${ref.path}`;
 export const parseFileTab = (id: string): FileRef | null => {
-	const m = /^file:([^:]+):(.+)$/.exec(id);
-	return m ? { rootId: m[1], path: m[2] } : null;
+	const [, rootId, path] = /^file:([^:]+):(.+)$/.exec(id) ?? [];
+	return rootId && path ? { rootId, path } : null;
 };
 
 /** How a loaded folder or file is filed: by the copy of the folder it is in, and its path. */

@@ -88,12 +88,11 @@ function Demo({
 		if (ids.includes(value)) {
 			// Closing the selected tab selects its neighbour.
 			const at = tabs.findIndex((t) => t.id === value);
-			setValue(
-				(
-					tabs.slice(at + 1).find((t) => !ids.includes(t.id)) ??
-					rest[rest.length - 1]
-				).id,
-			);
+			const next =
+				tabs.slice(at + 1).find((t) => !ids.includes(t.id)) ??
+				rest[rest.length - 1];
+			if (!next) throw new Error("No tab is left to select");
+			setValue(next.id);
 		}
 		setTabs(rest);
 	};
