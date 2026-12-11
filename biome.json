@@ -13,8 +13,6 @@
 			"!apps/server/drizzle/meta",
 			"!.impeccable",
 			"!design-system",
-			"!libs/ui",
-			"!apps/prototype",
 			"!.devcontainer/devcontainer-lock.json"
 		]
 	},
@@ -39,6 +37,10 @@
 		}
 	},
 	"overrides": [
+		{
+			"includes": ["libs/ui/**", "apps/prototype/**"],
+			"linter": { "enabled": false }
+		},
 		{
 			"includes": [
 				"apps/server/src/events.ts",

@@ -17,7 +17,10 @@ export default defineConfig({
 	},
 	projects: themes.map((theme) => ({
 		name: theme.id,
-		use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 800 } },
+		use: {
+			...devices["Desktop Chrome"],
+			viewport: { width: 1280, height: 800 },
+		},
 		metadata: { theme: theme.id },
 	})),
 	webServer: {

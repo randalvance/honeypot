@@ -31,10 +31,13 @@ test.describe("checkout", () => {
     await expect(page).toHaveURL(/\\/orders\\/\\d+/)
   })
 })
-`
+`;
 
 /** The same test in the worktree, as Tester left it. `profile` is the network profile it throttles to. */
-export const checkoutSpecFixed = (profile: "slow-3g" | "fast-3g" = "slow-3g", note = "") => `import { expect, test } from "@playwright/test"
+export const checkoutSpecFixed = (
+	profile: "slow-3g" | "fast-3g" = "slow-3g",
+	note = "",
+) => `import { expect, test } from "@playwright/test"
 
 import { signIn } from "./support/auth"
 import { throttle } from "./support/throttle"
@@ -64,7 +67,7 @@ ${note}
     await expect(page).toHaveURL(/\\/orders\\/\\d+/)
   })
 })
-`
+`;
 
 export const throttleTs = `import type { Page } from "@playwright/test"
 
@@ -81,7 +84,7 @@ export async function throttle(page: Page, profile: NetworkProfile) {
   await client.send("Network.enable")
   await client.send("Network.emulateNetworkConditions", { offline: false, ...profiles[profile] })
 }
-`
+`;
 
 export const waitForTaxTs = `import type { Page } from "@playwright/test"
 
@@ -89,7 +92,7 @@ export const waitForTaxTs = `import type { Page } from "@playwright/test"
 export function waitForTax(page: Page) {
   return page.waitForResponse((res) => res.url().includes("/api/tax") && res.ok())
 }
-`
+`;
 
 export const authSupportTs = `import type { Page } from "@playwright/test"
 
@@ -98,9 +101,12 @@ export async function signIn(page: Page, email: string) {
   const res = await page.request.post("/api/test/session", { data: { email } })
   if (!res.ok()) throw new Error(\`Could not sign in as \${email}: \${res.status()}\`)
 }
-`
+`;
 
-export const playwrightConfig = (retries: number, trace: string) => `import { defineConfig, devices } from "@playwright/test"
+export const playwrightConfig = (
+	retries: number,
+	trace: string,
+) => `import { defineConfig, devices } from "@playwright/test"
 
 export default defineConfig({
   testDir: "./e2e",
@@ -122,7 +128,7 @@ export default defineConfig({
     reuseExistingServer: !process.env.CI,
   },
 })
-`
+`;
 
 export const useOrderTotalTs = `"use client"
 
@@ -157,7 +163,7 @@ export function useOrderTotal(lines: OrderLine[], postcode: string | undefined) 
     isLoading: tax.isLoading,
   }
 }
-`
+`;
 
 export const taxTs = `export interface TaxQuote {
   amount: number
@@ -174,7 +180,7 @@ export async function fetchTax(input: { postcode: string; subtotal: number }): P
   if (!res.ok) throw new Error(\`Tax lookup failed: \${res.status}\`)
   return res.json()
 }
-`
+`;
 
 export const orderSummaryTsx = `"use client"
 
@@ -198,7 +204,7 @@ export function OrderSummary({ lines, postcode }: { lines: OrderLine[]; postcode
     </dl>
   )
 }
-`
+`;
 
 export const appearanceTsx = `"use client"
 
@@ -226,7 +232,7 @@ export function Appearance() {
     </fieldset>
   )
 }
-`
+`;
 
 export const webReadme = `# Storefront Web
 
@@ -258,7 +264,7 @@ Every pull request that changes what a customer sees needs a Playwright test.
 - \`src/components\`: shared components. UI primitives come from \`shared-ui\`.
 - \`src/legacy\`: the old cart. **Don't change it without asking**: three partners still embed it.
 - \`e2e\`: Playwright tests, with fixtures and helpers in \`e2e/support\`.
-`
+`;
 
 export const webPackageJson = `{
   "name": "@primepaw/web",
@@ -285,7 +291,7 @@ export const webPackageJson = `{
     "vitest": "5.1.2"
   }
 }
-`
+`;
 
 /* ── Shared UI ────────────────────────────────────────────────────────── */
 
@@ -300,7 +306,7 @@ import { Button } from "@primepaw/shared-ui"
 \`\`\`
 
 Colors come from \`src/tokens.css\`. Don't hard-code a hex value in a component.
-`
+`;
 
 /* ── Orders API ───────────────────────────────────────────────────────── */
 
@@ -316,7 +322,7 @@ DROP INDEX IF EXISTS idx_orders_customer_created;
 CREATE INDEX CONCURRENTLY idx_orders_fulfillment_status
   ON orders (fulfillment_status)
   WHERE fulfillment_status <> 'delivered';
-`
+`;
 
 export const ordersQueryGo = `package orders
 
@@ -363,7 +369,7 @@ func ListWithItems(ctx context.Context, db *pgxpool.Pool, customerID string, lim
 	}
 	return out, rows.Err()
 }
-`
+`;
 
 export const loginLimiterGo = `package middleware
 
@@ -414,7 +420,7 @@ func (l *LoginLimiter) allow(ip string, now time.Time) bool {
 	l.seen[ip] = append(recent, now)
 	return true
 }
-`
+`;
 
 export const apiReadme = `# Orders API
 
@@ -428,7 +434,7 @@ make test    # run this before proposing a merge
 Migrations live in \`db/migrations\`. On a large table, create indexes with \`CREATE INDEX CONCURRENTLY\`.
 
 The p95 budget for \`/api/orders\` is **150ms**.
-`
+`;
 
 /* ── Infrastructure ───────────────────────────────────────────────────── */
 
@@ -455,7 +461,7 @@ export const rdsMainTf = `resource "aws_db_instance" "orders" {
     Environment = var.environment
   }
 }
-`
+`;
 
 export const infraReadme = `# Infrastructure
 
@@ -468,7 +474,7 @@ Terraform 1.12 with Terragrunt. One folder per environment under \`environments/
 cd environments/staging
 terragrunt plan
 \`\`\`
-`
+`;
 
 /* ── Design System ────────────────────────────────────────────────────── */
 
@@ -503,7 +509,7 @@ export function Button({ variant = "primary", style, ...props }: ButtonHTMLAttri
     />
   )
 }
-`
+`;
 
 export const dsReadme = `# Design System
 
@@ -515,84 +521,86 @@ Tokens and components for every Primepaw product.
 \`\`\`bash
 pnpm storybook
 \`\`\`
-`
+`;
 
 /* ── Stand-ins ────────────────────────────────────────────────────────── */
 
 const pascal = (name: string) =>
-  name
-    .replace(/\.[^.]+$/, "")
-    .split(/[^a-zA-Z0-9]+/)
-    .filter(Boolean)
-    .map((w) => w[0].toUpperCase() + w.slice(1))
-    .join("")
+	name
+		.replace(/\.[^.]+$/, "")
+		.split(/[^a-zA-Z0-9]+/)
+		.filter(Boolean)
+		.map((w) => w[0].toUpperCase() + w.slice(1))
+		.join("");
 const camel = (name: string) => {
-  const p = pascal(name)
-  return p ? p[0].toLowerCase() + p.slice(1) : "value"
-}
+	const p = pascal(name);
+	return p ? p[0].toLowerCase() + p.slice(1) : "value";
+};
 
 /** Plausible contents for a file nobody wrote out by hand, from its path. */
 export function stubFor(path: string): string {
-  const name = path.split("/").pop() ?? path
-  const ext = name.includes(".") ? (name.split(".").pop() ?? "") : name.toLowerCase()
-  const folder = path.split("/").slice(-2, -1)[0] ?? "app"
-  switch (ext) {
-    case "tsx":
-      return name.includes(".stories.")
-        ? `import type { Meta, StoryObj } from "@storybook/react"\n\nimport { ${pascal(name.replace(".stories", ""))} } from "./${name.replace(".stories.tsx", "")}"\n\nconst meta = { component: ${pascal(name.replace(".stories", ""))} } satisfies Meta<typeof ${pascal(name.replace(".stories", ""))}>\nexport default meta\n\nexport const Default: StoryObj<typeof meta> = {}\n`
-        : `import type { ReactNode } from "react"\n\nexport interface ${pascal(name)}Props {\n  children?: ReactNode\n  className?: string\n}\n\nexport function ${pascal(name)}({ children, className }: ${pascal(name)}Props) {\n  return (\n    <div className={className} data-component="${camel(name)}">\n      {children}\n    </div>\n  )\n}\n`
-    case "ts":
-      return name.endsWith(".spec.ts") || name.endsWith(".test.ts")
-        ? `import { expect, test } from "@playwright/test"\n\ntest("${name.replace(/\.(spec|test)\.ts$/, "")} loads", async ({ page }) => {\n  await page.goto("/${name.replace(/\.(spec|test)\.ts$/, "")}")\n  await expect(page.getByRole("main")).toBeVisible()\n})\n`
-        : `/** ${pascal(name)} helpers for ${folder}. */\nexport interface ${pascal(name)}Options {\n  locale?: string\n  signal?: AbortSignal\n}\n\nexport function ${camel(name)}(input: string, options: ${pascal(name)}Options = {}) {\n  const { locale = "en-US" } = options\n  return input.trim().toLocaleLowerCase(locale)\n}\n`
-    case "js":
-      return `// Legacy module. Partners still embed this: ask before changing it.\n(function (window) {\n  function ${camel(name)}(el) {\n    this.el = el\n    this.items = []\n  }\n\n  ${camel(name)}.prototype.add = function (sku, quantity) {\n    this.items.push({ sku: sku, quantity: quantity || 1 })\n  }\n\n  window.${pascal(name)} = ${camel(name)}\n})(window)\n`
-    case "go":
-      return name.endsWith("_test.go")
-        ? `package ${folder}\n\nimport "testing"\n\nfunc Test${pascal(name.replace("_test", ""))}(t *testing.T) {\n\tt.Run("returns newest first", func(t *testing.T) {\n\t\t// Covered by the integration suite: make test\n\t})\n}\n`
-        : `package ${folder}\n\nimport (\n\t"context"\n\t"net/http"\n)\n\n// ${pascal(name)} wires ${name.replace(".go", "")} into the service.\ntype ${pascal(name)} struct {\n\tnext http.Handler\n}\n\nfunc (h *${pascal(name)}) ServeHTTP(w http.ResponseWriter, r *http.Request) {\n\tctx := context.WithValue(r.Context(), ctxKey("${camel(name)}"), true)\n\th.next.ServeHTTP(w, r.WithContext(ctx))\n}\n\ntype ctxKey string\n`
-    case "sql":
-      return `-- ${name}\n\nALTER TABLE orders\n  ADD COLUMN IF NOT EXISTS ${camel(name.replace(/^\d+_/, "")).replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`)} text;\n`
-    case "json":
-      return name === "tsconfig.json"
-        ? `{\n  "compilerOptions": {\n    "target": "ES2023",\n    "module": "ESNext",\n    "moduleResolution": "Bundler",\n    "jsx": "preserve",\n    "strict": true,\n    "noEmit": true,\n    "paths": { "@/*": ["./src/*"] }\n  },\n  "include": ["src", "e2e"]\n}\n`
-        : name === "package.json"
-          ? `{\n  "name": "${folder}",\n  "version": "1.0.0",\n  "main": "index.js",\n  "license": "MIT"\n}\n`
-          : `[\n  { "id": "ord_1042", "sku": "LEASH-RED-M", "quantity": 1, "unitPrice": 1800 },\n  { "id": "ord_1043", "sku": "BOWL-STEEL-L", "quantity": 2, "unitPrice": 1200 }\n]\n`
-    case "yml":
-    case "yaml":
-      return `name: ${name.replace(/\.ya?ml$/, "")}\n\non:\n  pull_request:\n  push:\n    branches: [main]\n\njobs:\n  ${name.replace(/\.ya?ml$/, "")}:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v5\n      - uses: pnpm/action-setup@v4\n      - run: pnpm install --frozen-lockfile\n      - run: pnpm ${name.startsWith("e2e") ? "e2e" : "test"}\n`
-    case "tf":
-      return `variable "environment" {\n  type        = string\n  description = "staging or production"\n}\n\nvariable "instance_class" {\n  type    = string\n  default = "db.t4g.medium"\n}\n`
-    case "hcl":
-      return `include "root" {\n  path = find_in_parent_folders()\n}\n\ninputs = {\n  environment = "${folder}"\n}\n`
-    case "css":
-      return `:root {\n  --color-brand: #2563eb;\n  --color-danger: #dc2626;\n  --radius-md: 6px;\n}\n\nbody {\n  margin: 0;\n  font-family: Inter, system-ui, sans-serif;\n}\n`
-    case "md":
-      return `# ${name.replace(".md", "")}\n\nNotes for ${folder}.\n`
-    case "sh":
-      return `#!/usr/bin/env bash\nset -euo pipefail\n\n# Lists preview stacks whose pull request closed more than 14 days ago.\naws cloudformation list-stacks --stack-status-filter CREATE_COMPLETE \\\n  --query "StackSummaries[?starts_with(StackName, 'preview-pr-')].StackName" --output text\n`
-    case "mod":
-      return `module github.com/primepaw/api\n\ngo 1.25\n\nrequire (\n\tgithub.com/jackc/pgx/v5 v5.7.4\n\tgithub.com/go-chi/chi/v5 v5.2.1\n)\n`
-    case "makefile":
-      return `.PHONY: dev test\n\ndev:\n\tgo run ./cmd/api\n\ntest:\n\tgo test ./...\n`
-    case "dockerfile":
-      return `FROM golang:1.25 AS build\nWORKDIR /src\nCOPY . .\nRUN go build -o /out/api ./cmd/api\n\nFROM gcr.io/distroless/base-debian12\nCOPY --from=build /out/api /api\nENTRYPOINT ["/api"]\n`
-    case "gitignore":
-      return `node_modules\n.next\ndist\n.env.local\nplaywright-report\ntest-results\n`
-    case "local":
-    case "env":
-      return `PAYMENTS_PUBLIC_KEY=pk_test_••••••••\nPAYMENTS_SECRET_KEY=sk_test_••••••••\nTAX_API_URL=http://localhost:8080/api/tax\n`
-    default:
-      return `${name}\n`
-  }
+	const name = path.split("/").pop() ?? path;
+	const ext = name.includes(".")
+		? (name.split(".").pop() ?? "")
+		: name.toLowerCase();
+	const folder = path.split("/").slice(-2, -1)[0] ?? "app";
+	switch (ext) {
+		case "tsx":
+			return name.includes(".stories.")
+				? `import type { Meta, StoryObj } from "@storybook/react"\n\nimport { ${pascal(name.replace(".stories", ""))} } from "./${name.replace(".stories.tsx", "")}"\n\nconst meta = { component: ${pascal(name.replace(".stories", ""))} } satisfies Meta<typeof ${pascal(name.replace(".stories", ""))}>\nexport default meta\n\nexport const Default: StoryObj<typeof meta> = {}\n`
+				: `import type { ReactNode } from "react"\n\nexport interface ${pascal(name)}Props {\n  children?: ReactNode\n  className?: string\n}\n\nexport function ${pascal(name)}({ children, className }: ${pascal(name)}Props) {\n  return (\n    <div className={className} data-component="${camel(name)}">\n      {children}\n    </div>\n  )\n}\n`;
+		case "ts":
+			return name.endsWith(".spec.ts") || name.endsWith(".test.ts")
+				? `import { expect, test } from "@playwright/test"\n\ntest("${name.replace(/\.(spec|test)\.ts$/, "")} loads", async ({ page }) => {\n  await page.goto("/${name.replace(/\.(spec|test)\.ts$/, "")}")\n  await expect(page.getByRole("main")).toBeVisible()\n})\n`
+				: `/** ${pascal(name)} helpers for ${folder}. */\nexport interface ${pascal(name)}Options {\n  locale?: string\n  signal?: AbortSignal\n}\n\nexport function ${camel(name)}(input: string, options: ${pascal(name)}Options = {}) {\n  const { locale = "en-US" } = options\n  return input.trim().toLocaleLowerCase(locale)\n}\n`;
+		case "js":
+			return `// Legacy module. Partners still embed this: ask before changing it.\n(function (window) {\n  function ${camel(name)}(el) {\n    this.el = el\n    this.items = []\n  }\n\n  ${camel(name)}.prototype.add = function (sku, quantity) {\n    this.items.push({ sku: sku, quantity: quantity || 1 })\n  }\n\n  window.${pascal(name)} = ${camel(name)}\n})(window)\n`;
+		case "go":
+			return name.endsWith("_test.go")
+				? `package ${folder}\n\nimport "testing"\n\nfunc Test${pascal(name.replace("_test", ""))}(t *testing.T) {\n\tt.Run("returns newest first", func(t *testing.T) {\n\t\t// Covered by the integration suite: make test\n\t})\n}\n`
+				: `package ${folder}\n\nimport (\n\t"context"\n\t"net/http"\n)\n\n// ${pascal(name)} wires ${name.replace(".go", "")} into the service.\ntype ${pascal(name)} struct {\n\tnext http.Handler\n}\n\nfunc (h *${pascal(name)}) ServeHTTP(w http.ResponseWriter, r *http.Request) {\n\tctx := context.WithValue(r.Context(), ctxKey("${camel(name)}"), true)\n\th.next.ServeHTTP(w, r.WithContext(ctx))\n}\n\ntype ctxKey string\n`;
+		case "sql":
+			return `-- ${name}\n\nALTER TABLE orders\n  ADD COLUMN IF NOT EXISTS ${camel(name.replace(/^\d+_/, "")).replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`)} text;\n`;
+		case "json":
+			return name === "tsconfig.json"
+				? `{\n  "compilerOptions": {\n    "target": "ES2023",\n    "module": "ESNext",\n    "moduleResolution": "Bundler",\n    "jsx": "preserve",\n    "strict": true,\n    "noEmit": true,\n    "paths": { "@/*": ["./src/*"] }\n  },\n  "include": ["src", "e2e"]\n}\n`
+				: name === "package.json"
+					? `{\n  "name": "${folder}",\n  "version": "1.0.0",\n  "main": "index.js",\n  "license": "MIT"\n}\n`
+					: `[\n  { "id": "ord_1042", "sku": "LEASH-RED-M", "quantity": 1, "unitPrice": 1800 },\n  { "id": "ord_1043", "sku": "BOWL-STEEL-L", "quantity": 2, "unitPrice": 1200 }\n]\n`;
+		case "yml":
+		case "yaml":
+			return `name: ${name.replace(/\.ya?ml$/, "")}\n\non:\n  pull_request:\n  push:\n    branches: [main]\n\njobs:\n  ${name.replace(/\.ya?ml$/, "")}:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v5\n      - uses: pnpm/action-setup@v4\n      - run: pnpm install --frozen-lockfile\n      - run: pnpm ${name.startsWith("e2e") ? "e2e" : "test"}\n`;
+		case "tf":
+			return `variable "environment" {\n  type        = string\n  description = "staging or production"\n}\n\nvariable "instance_class" {\n  type    = string\n  default = "db.t4g.medium"\n}\n`;
+		case "hcl":
+			return `include "root" {\n  path = find_in_parent_folders()\n}\n\ninputs = {\n  environment = "${folder}"\n}\n`;
+		case "css":
+			return `:root {\n  --color-brand: #2563eb;\n  --color-danger: #dc2626;\n  --radius-md: 6px;\n}\n\nbody {\n  margin: 0;\n  font-family: Inter, system-ui, sans-serif;\n}\n`;
+		case "md":
+			return `# ${name.replace(".md", "")}\n\nNotes for ${folder}.\n`;
+		case "sh":
+			return `#!/usr/bin/env bash\nset -euo pipefail\n\n# Lists preview stacks whose pull request closed more than 14 days ago.\naws cloudformation list-stacks --stack-status-filter CREATE_COMPLETE \\\n  --query "StackSummaries[?starts_with(StackName, 'preview-pr-')].StackName" --output text\n`;
+		case "mod":
+			return `module github.com/primepaw/api\n\ngo 1.25\n\nrequire (\n\tgithub.com/jackc/pgx/v5 v5.7.4\n\tgithub.com/go-chi/chi/v5 v5.2.1\n)\n`;
+		case "makefile":
+			return `.PHONY: dev test\n\ndev:\n\tgo run ./cmd/api\n\ntest:\n\tgo test ./...\n`;
+		case "dockerfile":
+			return `FROM golang:1.25 AS build\nWORKDIR /src\nCOPY . .\nRUN go build -o /out/api ./cmd/api\n\nFROM gcr.io/distroless/base-debian12\nCOPY --from=build /out/api /api\nENTRYPOINT ["/api"]\n`;
+		case "gitignore":
+			return `node_modules\n.next\ndist\n.env.local\nplaywright-report\ntest-results\n`;
+		case "local":
+		case "env":
+			return `PAYMENTS_PUBLIC_KEY=pk_test_••••••••\nPAYMENTS_SECRET_KEY=sk_test_••••••••\nTAX_API_URL=http://localhost:8080/api/tax\n`;
+		default:
+			return `${name}\n`;
+	}
 }
 
 /** A stand-in picture: an inline SVG, so nothing is fetched. */
 export const picture = (hue: number, w: number, h: number) =>
-  `data:image/svg+xml,${encodeURIComponent(
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}"><rect width="${w}" height="${h}" fill="hsl(${hue} 70% 42%)"/><circle cx="${w * 0.78}" cy="${h * 0.28}" r="${h * 0.38}" fill="hsl(${hue} 80% 58%)"/><rect x="${w * 0.08}" y="${h * 0.6}" width="${w * 0.44}" height="${h * 0.09}" rx="${h * 0.02}" fill="#fff"/><rect x="${w * 0.08}" y="${h * 0.74}" width="${w * 0.28}" height="${h * 0.05}" rx="${h * 0.015}" fill="hsl(${hue} 90% 88%)"/></svg>`,
-  )}`
+	`data:image/svg+xml,${encodeURIComponent(
+		`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}"><rect width="${w}" height="${h}" fill="hsl(${hue} 70% 42%)"/><circle cx="${w * 0.78}" cy="${h * 0.28}" r="${h * 0.38}" fill="hsl(${hue} 80% 58%)"/><rect x="${w * 0.08}" y="${h * 0.6}" width="${w * 0.44}" height="${h * 0.09}" rx="${h * 0.02}" fill="#fff"/><rect x="${w * 0.08}" y="${h * 0.74}" width="${w * 0.28}" height="${h * 0.05}" rx="${h * 0.015}" fill="hsl(${hue} 90% 88%)"/></svg>`,
+	)}`;
 
 /** The orders fixture the checkout tests load. The fixed test needs the tax lines. */
 export const ordersFixture = (withTax: boolean) => `{
@@ -604,20 +612,28 @@ export const ordersFixture = (withTax: boolean) => `{
         { "sku": "TEE-BLK-M", "name": "Everyday tee", "quantity": 2, "unitPrice": 18.0 },
         { "sku": "CAP-NVY", "name": "Dad cap", "quantity": 1, "unitPrice": 14.0 }
       ],
-      "subtotal": 50.0${withTax ? `,
+      "subtotal": 50.0${
+				withTax
+					? `,
       "tax": { "rate": 0.0825, "amount": 4.13 },
-      "total": 54.13` : ""}
+      "total": 54.13`
+					: ""
+			}
     },
     {
       "id": "ord_1042",
       "lines": [{ "sku": "MUG-WHT", "name": "Enamel mug", "quantity": 4, "unitPrice": 9.5 }],
-      "subtotal": 38.0${withTax ? `,
+      "subtotal": 38.0${
+				withTax
+					? `,
       "tax": { "rate": 0.0825, "amount": 3.14 },
-      "total": 41.14` : ""}
+      "total": 41.14`
+					: ""
+			}
     }
   ]
 }
-`
+`;
 
 export const retrySupportTs = `import type { Page } from "@playwright/test"
 
@@ -631,7 +647,7 @@ export async function retryUntilTotal(page: Page, attempts = 3) {
   }
   throw new Error("The order total never appeared")
 }
-`
+`;
 
 export const migration0088 = `-- 0088_restore_orders_customer_created_idx.sql
 -- 0087 dropped this index by mistake. Without it, GET /api/orders scans the table.
@@ -641,7 +657,7 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_orders_customer_created
   ON orders (customer_id, created_at DESC);
 
 ANALYZE orders;
-`
+`;
 
 export const runbookOnCall = `# On call
 
@@ -655,7 +671,7 @@ Who to page, and in what order.
 
 - Check CloudTrail for who changed it last.
 - Plans only against production. Applies go through the release train.
-`
+`;
 
 export const runbookIncident = `# RDS failover, 2 November 2026
 
@@ -669,4 +685,4 @@ A minor version upgrade started inside the maintenance window and the writer fai
 
 - The pool now drops a connection after one failed health check.
 - Upgrades are announced in #infra a day ahead.
-`
+`;

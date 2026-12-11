@@ -1,62 +1,61 @@
 /* JetBrains — Darcula */
 [data-theme="darcula"] {
-  color-scheme: dark;
-  --radius: 0.25rem;
+	color-scheme: dark;
+	--radius: 0.25rem;
 
-  --background: #2b2b2b;
-  --foreground: #a9b7c6;
-  --card: #313335;
-  --card-foreground: #bbbbbb;
-  --popover: #3c3f41;
-  --popover-foreground: #bbbbbb;
-  --primary: #4279b1; /* editor: #4a88c7; adjusted for WCAG AA */
-  --primary-foreground: #ffffff;
-  --secondary: #414445; /* editor: #45494a; adjusted for WCAG AA */
-  --secondary-foreground: #bbbbbb;
-  --muted: #323232;
-  --muted-foreground: #acacac; /* editor: #808080; adjusted for WCAG AA */
-  --accent: #4b6eaf;
-  --accent-foreground: #ffffff;
-  --destructive: #c75450;
-  --destructive-foreground: #e6b2b0; /* text on destructive tints, for WCAG AA */
+	--background: #2b2b2b;
+	--foreground: #a9b7c6;
+	--card: #313335;
+	--card-foreground: #bbbbbb;
+	--popover: #3c3f41;
+	--popover-foreground: #bbbbbb;
+	--primary: #4279b1; /* editor: #4a88c7; adjusted for WCAG AA */
+	--primary-foreground: #ffffff;
+	--secondary: #414445; /* editor: #45494a; adjusted for WCAG AA */
+	--secondary-foreground: #bbbbbb;
+	--muted: #323232;
+	--muted-foreground: #acacac; /* editor: #808080; adjusted for WCAG AA */
+	--accent: #4b6eaf;
+	--accent-foreground: #ffffff;
+	--destructive: #c75450;
+	--destructive-foreground: #e6b2b0; /* text on destructive tints, for WCAG AA */
 
-  --border: #323232;
-  --input: #888a8a; /* editor: #5e6060; adjusted for WCAG AA (3:1) */
-  --input-fill: #5e6060; /* field fills at 30–80%: the editor's input color */
-  --ring: #5e94d0; /* editor: #3d6185; adjusted for WCAG AA (3:1) */
+	--border: #323232;
+	--input: #888a8a; /* editor: #5e6060; adjusted for WCAG AA (3:1) */
+	--input-fill: #5e6060; /* field fills at 30–80%: the editor's input color */
+	--ring: #5e94d0; /* editor: #3d6185; adjusted for WCAG AA (3:1) */
 
-  --success: #809972; /* editor: #6a8759; adjusted for WCAG AA */
-  --success-foreground: #9db88c; /* success as text, for WCAG AA on background and sidebar */
-  --warning: #bbb529;
-  --warning-foreground: #bbb529; /* warning as text, for WCAG AA on background and sidebar */
-  --info: #6897bb;
-  --link: #71acf7; /* editor: #589df6; adjusted for WCAG AA */
+	--success: #809972; /* editor: #6a8759; adjusted for WCAG AA */
+	--success-foreground: #9db88c; /* success as text, for WCAG AA on background and sidebar */
+	--warning: #bbb529;
+	--warning-foreground: #bbb529; /* warning as text, for WCAG AA on background and sidebar */
+	--info: #6897bb;
+	--link: #71acf7; /* editor: #589df6; adjusted for WCAG AA */
 
+	--chart-1: #6897bb;
+	--chart-2: #809972; /* editor: #6a8759; adjusted for WCAG AA */
+	--chart-3: #ffc66d;
+	--chart-4: #a588b5; /* editor: #9876aa; adjusted for WCAG AA */
+	--chart-5: #cf7f3c; /* editor: #cc7832; adjusted for WCAG AA */
 
-  --chart-1: #6897bb;
-  --chart-2: #809972; /* editor: #6a8759; adjusted for WCAG AA */
-  --chart-3: #ffc66d;
-  --chart-4: #a588b5; /* editor: #9876aa; adjusted for WCAG AA */
-  --chart-5: #cf7f3c; /* editor: #cc7832; adjusted for WCAG AA */
+	--sidebar: #3c3f41;
+	--sidebar-foreground: #bbbbbb;
+	--sidebar-primary: #4279b1; /* editor: #4a88c7; adjusted for WCAG AA */
+	--sidebar-primary-foreground: #ffffff;
+	--sidebar-accent: #0d293e; /* editor: #4c5052; JetBrains' inactive selection, for WCAG AA */
+	--sidebar-accent-foreground: #ffffff;
+	--sidebar-border: #323232;
+	--sidebar-ring: #5e94d0; /* editor: #3d6185; adjusted for WCAG AA (3:1) */
 
-  --sidebar: #3c3f41;
-  --sidebar-foreground: #bbbbbb;
-  --sidebar-primary: #4279b1; /* editor: #4a88c7; adjusted for WCAG AA */
-  --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #0d293e; /* editor: #4c5052; JetBrains' inactive selection, for WCAG AA */
-  --sidebar-accent-foreground: #ffffff;
-  --sidebar-border: #323232;
-  --sidebar-ring: #5e94d0; /* editor: #3d6185; adjusted for WCAG AA (3:1) */
-
-  --syntax-foreground: #a9b7c6;
-  --syntax-background: #232525;
-  --syntax-token-constant: #a588b5; /* editor: #9876aa; adjusted for WCAG AA */
-  --syntax-token-string: #809972; /* editor: #6a8759; adjusted for WCAG AA */
-  --syntax-token-comment: #9a9a9a; /* editor: #808080; adjusted for WCAG AA */
-  --syntax-token-keyword: #cf7f3c; /* editor: #cc7832; adjusted for WCAG AA */
-  --syntax-token-parameter: #a9b7c6;
-  --syntax-token-function: #ffc66d;
-  --syntax-token-string-expression: #809972; /* editor: #6a8759; adjusted for WCAG AA */
-  --syntax-token-punctuation: #cf7f3c; /* editor: #cc7832; adjusted for WCAG AA */
-  --syntax-token-link: #287bde;
+	--syntax-foreground: #a9b7c6;
+	--syntax-background: #232525;
+	--syntax-token-constant: #a588b5; /* editor: #9876aa; adjusted for WCAG AA */
+	--syntax-token-string: #809972; /* editor: #6a8759; adjusted for WCAG AA */
+	--syntax-token-comment: #9a9a9a; /* editor: #808080; adjusted for WCAG AA */
+	--syntax-token-keyword: #cf7f3c; /* editor: #cc7832; adjusted for WCAG AA */
+	--syntax-token-parameter: #a9b7c6;
+	--syntax-token-function: #ffc66d;
+	--syntax-token-string-expression: #809972; /* editor: #6a8759; adjusted for WCAG AA */
+	--syntax-token-punctuation: #cf7f3c; /* editor: #cc7832; adjusted for WCAG AA */
+	--syntax-token-link: #287bde;
 }

@@ -1,43 +1,31 @@
 {
-  "compilerOptions": {
-    "target": "es2023",
-    "lib": [
-      "ES2023",
-      "DOM",
-      "DOM.Iterable"
-    ],
-    "module": "esnext",
-    "moduleResolution": "bundler",
-    "types": [
-      "vite/client"
-    ],
-    "jsx": "react-jsx",
-    "skipLibCheck": true,
-    "allowArbitraryExtensions": true,
-    "verbatimModuleSyntax": true,
-    "moduleDetection": "force",
-    "noEmit": true,
-    "strict": true,
-    "noUnusedLocals": true,
-    "noUnusedParameters": true,
-    "erasableSyntaxOnly": true,
-    "noFallthroughCasesInSwitch": true,
-    "paths": {
-      "@ui/*": [
-        "./src/*"
-      ]
-    }
-  },
-  "include": [
-    ".storybook",
-    "design-system",
-    "src",
-    "vite.config.ts",
-    "vitest.config.ts"
-  ],
-  "exclude": [
-    "dist",
-    "storybook-static",
-    "node_modules"
-  ]
+	"compilerOptions": {
+		"target": "es2023",
+		"lib": ["ES2023", "DOM", "DOM.Iterable"],
+		"module": "esnext",
+		"moduleResolution": "bundler",
+		"types": ["vite/client"],
+		"jsx": "react-jsx",
+		"skipLibCheck": true,
+		"allowArbitraryExtensions": true,
+		"verbatimModuleSyntax": true,
+		"moduleDetection": "force",
+		"noEmit": true,
+		"strict": true,
+		"noUnusedLocals": true,
+		"noUnusedParameters": true,
+		"erasableSyntaxOnly": true,
+		"noFallthroughCasesInSwitch": true,
+		"paths": {
+			"@ui/*": ["./src/*"]
+		}
+	},
+	"include": [
+		".storybook",
+		"design-system",
+		"src",
+		"vite.config.ts",
+		"vitest.config.ts"
+	],
+	"exclude": ["dist", "storybook-static", "node_modules"]
 }

@@ -1,4 +1,4 @@
-import { createCssVariablesTheme } from "shiki/core"
+import { createCssVariablesTheme } from "shiki/core";
 
 /**
  * A single Shiki theme whose colors are CSS variables (`--syntax-*`).
@@ -6,13 +6,13 @@ import { createCssVariablesTheme } from "shiki/core"
  * automatically when the theme changes — no per-theme Shiki config.
  */
 export const syntaxTheme = createCssVariablesTheme({
-  name: "app-syntax",
-  variablePrefix: "--syntax-",
-  variableDefaults: {},
-  fontStyle: true,
-})
+	name: "app-syntax",
+	variablePrefix: "--syntax-",
+	variableDefaults: {},
+	fontStyle: true,
+});
 
 export const syntaxThemes = [syntaxTheme, syntaxTheme] as [
-  typeof syntaxTheme,
-  typeof syntaxTheme,
-]
+	typeof syntaxTheme,
+	typeof syntaxTheme,
+];
