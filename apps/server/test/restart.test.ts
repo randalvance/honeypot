@@ -1,5 +1,14 @@
+import { randomUUID } from "node:crypto";
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import BetterSqlite3 from "better-sqlite3";
+import { drizzle } from "drizzle-orm/better-sqlite3";
+import { migrate } from "drizzle-orm/better-sqlite3/migrator";
 import { EventSource } from "eventsource";
+import { hc } from "hono/client";
 import { expect, onTestFinished, test, vi } from "vitest";
+import type { AppType } from "../src/app.ts";
 import type { StoredEvent } from "../src/events.ts";
 import { connectEvents, type StreamStatus } from "../src/events-wire.ts";
 import { headSeq, readEvents, startFresh, tempDbPath } from "./support.ts";
@@ -66,4 +75,84 @@ test("a client connected across a restart receives what was written while it was
 	await vi.waitFor(() => expect(received).toHaveLength(1));
 	expect(received, "exactly the second startFresh's row").toEqual([log[1]]);
 	expect(statuses).toEqual(["connecting", "live", "reconnecting", "live"]);
+});
+
+/** Opens a database at `dbPath` with the migrations up to and including `lastTag` applied, as a server of that version left it. */
+function databaseAt(dbPath: string, lastTag: string): BetterSqlite3.Database {
+	const source = fileURLToPath(new URL("../drizzle/", import.meta.url));
+	const folder = join(dirname(dbPath), "migrations");
+	mkdirSync(join(folder, "meta"), { recursive: true });
+	const journal = JSON.parse(
+		readFileSync(join(source, "meta", "_journal.json"), "utf8"),
+	) as { entries: { tag: string }[] };
+	const last = journal.entries.findIndex(({ tag }) => tag === lastTag);
+	if (last === -1) throw new Error(`no migration ${lastTag}`);
+	const entries = journal.entries.slice(0, last + 1);
+	for (const { tag } of entries) {
+		copyFileSync(join(source, `${tag}.sql`), join(folder, `${tag}.sql`));
+	}
+	writeFileSync(
+		join(folder, "meta", "_journal.json"),
+		JSON.stringify({ ...journal, entries }),
+	);
+	const sqlite = new BetterSqlite3(dbPath);
+	migrate(drizzle({ client: sqlite }), { migrationsFolder: folder });
+	return sqlite;
+}
+
+test("projects and runs stored before folder repos existed read back as GitHub repos after the upgrade", async () => {
+	const dbPath = tempDbPath();
+	const projectId = randomUUID();
+	const runId = randomUUID();
+	const old = databaseAt(dbPath, "0004_runs");
+	old
+		.prepare("insert into projects (id, name) values (?, ?)")
+		.run(projectId, "Checkout");
+	const repo = old.prepare(
+		"insert into project_repos (project_id, owner, name, default_branch) values (?, ?, ?, ?)",
+	);
+	repo.run(projectId, "acme", "api", "main");
+	repo.run(projectId, "Acme", "Web", "trunk");
+	old
+		.prepare(
+			`insert into runs (id, project_id, repo_owner, repo_name, repo_default_branch, minion_id, minion_name, brief, state, head, started_at, ended_at)
+			values (?, ?, 'Acme', 'Web', 'trunk', ?, 'Scout', 'add a line', 'succeeded', 'f00d', '2026-11-18T09:41:12.207Z', '2026-11-18T09:42:00.000Z')`,
+		)
+		.run(runId, projectId, randomUUID());
+	old.close();
+
+	const server = await startFresh(dbPath);
+	const api = hc<AppType>(server.url.href).api;
+	const readRepos = async () => {
+		const response = await api.projects[":projectId"].$get({
+			param: { projectId },
+		});
+		if (response.status !== 200)
+			throw new Error(`get answered ${response.status}`);
+		return (await response.json()).project.repos;
+	};
+
+	expect(await readRepos()).toEqual([
+		{ kind: "github", owner: "acme", name: "api", defaultBranch: "main" },
+		{ kind: "github", owner: "Acme", name: "Web", defaultBranch: "trunk" },
+	]);
+	const run = await api.runs[":runId"].$get({ param: { runId } });
+	if (run.status !== 200) throw new Error(`run answered ${run.status}`);
+	expect((await run.json()).run).toMatchObject({
+		repo: {
+			kind: "github",
+			owner: "Acme",
+			name: "Web",
+			defaultBranch: "trunk",
+		},
+		state: { kind: "succeeded", head: "f00d" },
+	});
+
+	const detached = await api.projects[":projectId"].repos[":key"].$delete({
+		param: { projectId, key: encodeURIComponent("acme/web") },
+	});
+	expect(detached.status, "a migrated repo detaches by its key").toBe(204);
+	expect(await readRepos()).toEqual([
+		{ kind: "github", owner: "acme", name: "api", defaultBranch: "main" },
+	]);
 });

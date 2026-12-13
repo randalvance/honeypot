@@ -12,7 +12,11 @@ This page defines the words Honeypot uses and the data shape behind each one. Co
 | Agent profile | The configuration an agent runs with. It holds a system prompt, skills, and MCP servers. The companion and every minion have one. |
 | Skills library | The folder on the server's disk that holds the skills a profile can list. Each skill is an Agent Skills folder with a `SKILL.md`, and a profile names it by its folder name. |
 | Memory note | One markdown note in a minion's memory. A minion reads its notes at the start of a run and can append to them. The companion has no memory. |
-| Project | The owner of a body of work. A project has one or more GitHub repos, a collection of artifacts, and context. |
+| Project | The owner of a body of work. A project has one or more repos, a collection of artifacts, and context. |
+| Repo | A Git repo that a project works in. It is a GitHub repo or a local repo. |
+| Local repo | A Git repo in a folder on the server's disk. Honeypot reads it and never writes to it. |
+| Repo key | One repo's identity: `owner/name` for a GitHub repo and the folder's path for a local repo. |
+| Repo source | What a person types to name a repo: `owner/name`, a GitHub URL, or an absolute folder path. |
 | Artifact | A file, link, or note that belongs to a project. Minions read artifacts and produce new ones. |
 | Context | Standing knowledge about a project, such as conventions and architecture notes. Every agent that works on the project receives it. |
 | Task | One piece of software work in a project. A task can mirror a GitHub issue. |
@@ -47,6 +51,7 @@ type PlaybookId = Brand<string, "PlaybookId">;
 type TaskId = Brand<string, "TaskId">;
 type RunId = Brand<string, "RunId">;
 type Outcome = Brand<string, "Outcome">;
+type RepoKey = Brand<string, "RepoKey">;
 
 interface Project {
 	id: ProjectId;
@@ -56,11 +61,13 @@ interface Project {
 	context: ContextEntry[];
 }
 
-interface RepoRef {
-	owner: string;
-	name: string;
-	defaultBranch: string;
-}
+type RepoRef =
+	| { kind: "github"; owner: string; name: string; defaultBranch: string }
+	| { kind: "local"; path: string; name: string; defaultBranch: string };
+
+type RepoSource =
+	| { kind: "github"; repo: string }
+	| { kind: "local"; path: string };
 
 type Artifact =
 	| { kind: "file"; id: ArtifactId; name: string; mediaType: string; size: number; producedBy?: RunId }
@@ -172,13 +179,16 @@ interface Handoff {
 
 A run copies its repo and its minion's name when it starts, so it reads the same after the minion is renamed or deleted. Its branch is `honeypot/run-<id>`. `head` is the branch's tip after Honeypot's commit. `workspace_failed` means Honeypot could not clone, add the worktree, or commit. `agent_failed` means the minion's agent ended with an error. `interrupted` means the server stopped during the run. When workflows arrive, a run gains `taskId`, `playbookId`, `workflowId`, the current `step`, and its `handoffs`.
 
+A local repo's `path` is the top level of its Git repo with symlinks resolved, so a subfolder names its repo's top level. Its `name` is the folder's name, and its `defaultBranch` is the branch checked out when it was added. A repo's key is `owner/name` or the path. The API names a repo by its key, and GitHub keys compare ignoring case while local keys compare exactly. A repo source is parsed from one string: `https://github.com/owner/name`, `git@github.com:owner/name.git`, and `owner/name` name a GitHub repo, and a string that starts with `/` or `~` names a folder, with `~` as the server's home folder.
+
 A file artifact has a name, a media type, and a size instead of a path, because its bytes live in the database next to its row.
 
 A `SkillRef` is the name of a folder directly under the skills library. `mcpServers` has the shape of the `mcpServers` map in a Claude Code `.mcp.json` file. Each key is a server name, and a stdio entry may leave out its `type`.
 
 ## Rules the model enforces
 
-- A project has at least one repo.
+- A project has at least one repo, and each repo at most once by its key.
+- A local repo is a folder in a Git repo with at least one commit and a branch checked out. Honeypot refuses any other folder when it is added.
 - A profile lists a skill at most once, and only a skill whose folder in the skills library holds a `SKILL.md`.
 - Minion names are unique ignoring case. Within one minion, memory note names are unique ignoring case.
 - A workflow's entry step and every transition endpoint exist in `steps`.
@@ -191,3 +201,4 @@ A `SkillRef` is the name of a folder directly under the skills library. `mcpServ
 - A run that is `running` when the server stops ends `failed` with the reason `interrupted` when the server starts again.
 - When the minion's agent finishes, Honeypot commits whatever the minion left uncommitted, as one commit on the run's branch. A failed run commits nothing, and its worktree keeps the changes.
 - A run never pushes, and it never changes the repo's default branch.
+- A run on a local repo fetches the folder's default branch into Honeypot's own clone, so it starts from the last commit and never sees uncommitted changes. Honeypot never writes to the folder.

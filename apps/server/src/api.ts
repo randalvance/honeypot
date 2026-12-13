@@ -23,9 +23,12 @@ export type {
 	ArtifactId,
 	ContextEntry,
 	ContextId,
+	GitHubRepoRef,
+	LocalRepoRef,
 	Project,
 	ProjectId,
 	ProjectSummary,
+	RepoKey,
 	RepoRef,
 } from "./modules/projects/model.ts";
 export type {

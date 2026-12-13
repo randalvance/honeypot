@@ -32,7 +32,7 @@ async function errorOf(
 test("a readable repo comes back with GitHub's casing and default branch, once", async () => {
 	const { github } = await withStub({ "Acme/API": { defaultBranch: "trunk" } });
 	expect(await github.resolve(names("acme/api", "ACME/Api"))).toEqual([
-		{ owner: "Acme", name: "API", defaultBranch: "trunk" },
+		{ kind: "github", owner: "Acme", name: "API", defaultBranch: "trunk" },
 	]);
 });
 

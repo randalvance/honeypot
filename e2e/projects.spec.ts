@@ -15,7 +15,7 @@ test("a project with two repos, artifacts, and context survives a server restart
 	await expect(
 		page.getByRole("alert"),
 		"a malformed repo name shows the field's message, not a generic one",
-	).toHaveText("use owner/name, such as acme/api");
+	).toHaveText("use owner/name, a GitHub URL, or an absolute folder path");
 	await page.getByLabel("Repo 1").fill("acme/api");
 	await page.getByRole("button", { name: "Add another repo" }).click();
 	await page.getByLabel("Repo 2").fill("acme/web");
@@ -27,7 +27,7 @@ test("a project with two repos, artifacts, and context survives a server restart
 	await expect(
 		page.getByRole("alert"),
 		"a malformed repo to attach shows the field's message",
-	).toHaveText("use owner/name, such as acme/api");
+	).toHaveText("use owner/name, a GitHub URL, or an absolute folder path");
 	await page.getByLabel("Attach repo").fill("acme/missing");
 	await page.getByRole("button", { name: "Attach" }).click();
 	await expect(

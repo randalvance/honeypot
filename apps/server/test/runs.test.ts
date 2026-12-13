@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync } from "node:fs";
-import { readFile, rm } from "node:fs/promises";
+import { existsSync, mkdirSync, realpathSync } from "node:fs";
+import { readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { hc } from "hono/client";
@@ -10,7 +10,7 @@ import type { ApiErrorBody } from "../src/http.ts";
 import type { RunId, RunState } from "../src/modules/runs/model.ts";
 import type { RuntimeConfig } from "../src/modules/runs/runtime.ts";
 import { stubGateFile } from "../src/modules/runs/stub.ts";
-import { git } from "./git.ts";
+import { git, initRepo } from "./git.ts";
 import {
 	type GitHubStub,
 	type StubRepo,
@@ -191,6 +191,65 @@ test(
 		expect(await headSeq(server.url), "one event to start, one to end").toBe(
 			before + 2,
 		);
+	},
+	timeout,
+);
+
+test(
+	"a run on a folder's repo starts from its last commit, leaves out its uncommitted changes, and leaves the folder alone",
+	async () => {
+		const { api, dbPath } = await serve();
+		const folder = join(dirname(dbPath), "folders", "ledger");
+		await initRepo(folder, "trunk");
+		const seed = await git(folder, "rev-parse", "HEAD");
+		await writeFile(join(folder, "README.md"), "# ledger\nhalf-done edit\n");
+		await writeFile(join(folder, "draft.txt"), "not committed\n");
+		const status = await git(folder, "status", "--porcelain");
+		const path = realpathSync(folder);
+		const project = await api.projects.$post({
+			json: { name: "Ledger", repos: [folder] },
+		});
+		const minion = await api.minions.$post({
+			json: {
+				name: "Scout",
+				profile: { systemPrompt: "", skills: [], mcpServers: {} },
+			},
+		});
+		if (project.status !== 201 || minion.status !== 201) {
+			throw new Error(`set up answered ${project.status} and ${minion.status}`);
+		}
+		const ids = {
+			projectId: (await project.json()).project.id,
+			minionId: (await minion.json()).minion.id,
+		};
+
+		const started = await startRun(api, {
+			...ids,
+			repo: path,
+			brief: "add a line to the README",
+		});
+		expect(started.repo).toEqual({
+			kind: "local",
+			path,
+			name: "ledger",
+			defaultBranch: "trunk",
+		});
+		const run = await settled(api, started.id);
+
+		expect(run.state.kind).toBe("succeeded");
+		expect(await git(run.worktree, "rev-parse", "HEAD^")).toBe(seed);
+		expect(
+			await git(run.worktree, "show", "HEAD:README.md"),
+			"the edit lands on the committed README, not the half-done one",
+		).toBe("# ledger\nadd a line to the README");
+		expect(existsSync(join(run.worktree, "draft.txt"))).toBe(false);
+
+		expect(await git(folder, "rev-parse", "HEAD")).toBe(seed);
+		expect(await git(folder, "status", "--porcelain")).toBe(status);
+		expect(
+			await git(folder, "branch", "--list", "honeypot/*"),
+			"nothing was pushed to the folder",
+		).toBe("");
 	},
 	timeout,
 );

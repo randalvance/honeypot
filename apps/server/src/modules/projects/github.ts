@@ -2,7 +2,12 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { z } from "zod";
 import { ApiError } from "../../http.ts";
-import { type RepoName, type RepoRef, repoName } from "./model.ts";
+import {
+	type GitHubRepoRef,
+	type RepoKey,
+	type RepoName,
+	repoKey,
+} from "./model.ts";
 
 export interface GitHubConfig {
 	readonly apiUrl: URL;
@@ -20,7 +25,7 @@ export interface GitHub {
 	 */
 	resolve(
 		names: readonly [RepoName, ...RepoName[]],
-	): Promise<[RepoRef, ...RepoRef[]]>;
+	): Promise<[GitHubRepoRef, ...GitHubRepoRef[]]>;
 }
 
 const RepoResponse = z.object({
@@ -30,7 +35,7 @@ const RepoResponse = z.object({
 });
 
 type Lookup =
-	| { readonly kind: "found"; readonly repo: RepoRef }
+	| { readonly kind: "found"; readonly repo: GitHubRepoRef }
 	| { readonly kind: "unreadable"; readonly name: RepoName }
 	| { readonly kind: "unknown"; readonly message: string };
 
@@ -64,6 +69,7 @@ export function createGitHub(config: GitHubConfig): GitHub {
 			return {
 				kind: "found",
 				repo: {
+					kind: "github",
 					owner: body.owner.login,
 					name: body.name,
 					defaultBranch: body.default_branch,
@@ -122,9 +128,9 @@ export function createGitHub(config: GitHubConfig): GitHub {
 					repos: unreadable,
 				});
 			}
-			const found = new Map<RepoName, RepoRef>();
+			const found = new Map<RepoKey, GitHubRepoRef>();
 			for (const l of lookups) {
-				if (l.kind === "found") found.set(repoName(l.repo), l.repo);
+				if (l.kind === "found") found.set(repoKey(l.repo), l.repo);
 			}
 			const [first, ...rest] = found.values();
 			if (!first)

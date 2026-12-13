@@ -5,6 +5,7 @@ import { Link, useNavigate } from "react-router";
 import { client, unwrap } from "@/lib/api";
 import { projectQueries } from "@/lib/queries";
 import { FormError } from "@/projects/form-error";
+import { repoKey } from "@/projects/repos";
 
 export function ProjectsPage() {
 	const projects = useQuery(projectQueries.list());
@@ -29,7 +30,7 @@ export function ProjectsPage() {
 							{project.name}
 						</Link>
 						<p className="text-sm text-muted-foreground">
-							{project.repos.map((r) => `${r.owner}/${r.name}`).join(", ")}
+							{project.repos.map(repoKey).join(", ")}
 						</p>
 					</li>
 				))}

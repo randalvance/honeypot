@@ -3,6 +3,7 @@ import type {
 	ContextEntry,
 	Project,
 	ProjectId,
+	RepoRef,
 } from "@honeypot/server/api";
 import { Button, Input, Textarea } from "@primepaw/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -12,6 +13,7 @@ import { Field } from "@/components/field";
 import { client, unwrap } from "@/lib/api";
 import { projectQueries } from "@/lib/queries";
 import { FormError } from "@/projects/form-error";
+import { repoKey } from "@/projects/repos";
 
 const projectApi = client.api.projects[":projectId"];
 
@@ -32,11 +34,7 @@ function ProjectView({ project }: { project: Project }) {
 			<Section title="Repos">
 				<ul aria-label="Repos" className="flex flex-col gap-1">
 					{project.repos.map((repo) => (
-						<RepoItem
-							key={`${repo.owner}/${repo.name}`}
-							projectId={project.id}
-							{...repo}
-						/>
+						<RepoItem key={repoKey(repo)} projectId={project.id} repo={repo} />
 					))}
 				</ul>
 				<SingleFieldForm
@@ -116,32 +114,33 @@ function RenameForm({ project }: { project: Project }) {
 	);
 }
 
-function RepoItem(props: {
+function RepoItem({
+	projectId,
+	repo,
+}: {
 	projectId: ProjectId;
-	owner: string;
-	name: string;
-	defaultBranch: string;
+	repo: RepoRef;
 }) {
-	const { projectId, owner, name, defaultBranch } = props;
+	const key = repoKey(repo);
 	const detach = useMutation({
 		mutationFn: () =>
 			unwrap(
-				projectApi.repos[":owner"][":name"].$delete({
-					param: { projectId, owner, name },
+				projectApi.repos[":key"].$delete({
+					param: { projectId, key: encodeURIComponent(key) },
 				}),
 			),
 	});
 	return (
 		<li className="flex flex-col gap-1">
 			<div className="flex items-center gap-3">
-				<span className="font-mono text-sm">
-					{owner}/{name}
+				<span className="font-mono text-sm">{key}</span>
+				<span className="text-sm text-muted-foreground">
+					{repo.defaultBranch}
 				</span>
-				<span className="text-sm text-muted-foreground">{defaultBranch}</span>
 				<Button
 					variant="ghost"
 					size="xs"
-					aria-label={`Remove ${owner}/${name}`}
+					aria-label={`Remove ${key}`}
 					onClick={() => detach.mutate()}
 				>
 					Remove

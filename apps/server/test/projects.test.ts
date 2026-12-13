@@ -1,11 +1,14 @@
+import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { hc } from "hono/client";
-import { expect, expectTypeOf, onTestFinished, test } from "vitest";
+import { expect, expectTypeOf, onTestFinished, test, vi } from "vitest";
 import type { AppType } from "../src/app.ts";
 import { type ApiErrorBody, maxJsonBodyBytes } from "../src/http.ts";
 import {
 	maxUploadBytes,
 	type ProjectId,
 } from "../src/modules/projects/model.ts";
+import { git, initRepo } from "./git.ts";
 import { type StubRepo, startGitHubStub } from "./github-stub.ts";
 import { errorOf, headSeq, startFresh, tempDbPath } from "./support.ts";
 
@@ -74,7 +77,14 @@ test.each([
 				{
 					id: project.id,
 					name: "Checkout",
-					repos: [{ owner: "acme", name: "api", defaultBranch: "main" }],
+					repos: [
+						{
+							kind: "github",
+							owner: "acme",
+							name: "api",
+							defaultBranch: "main",
+						},
+					],
 				},
 			],
 		});
@@ -127,8 +137,8 @@ test.each([
 	});
 	expect(control.status, "a readable repo attaches").toBe(200);
 	expect((await readProject(api, project.id)).repos).toEqual([
-		{ owner: "acme", name: "api", defaultBranch: "main" },
-		{ owner: "acme", name: "web", defaultBranch: "trunk" },
+		{ kind: "github", owner: "acme", name: "api", defaultBranch: "main" },
+		{ kind: "github", owner: "acme", name: "web", defaultBranch: "trunk" },
 	]);
 });
 
@@ -148,12 +158,19 @@ test.each([
 		expect(attached.status).toBe(400);
 		expect(await errorOf(attached)).toMatchObject({
 			code: "invalid_request",
-			issues: [{ path: "repo", message: "use owner/name, such as acme/api" }],
+			issues: [
+				{
+					path: "repo",
+					message: "use owner/name, a GitHub URL, or an absolute folder path",
+				},
+			],
 		});
 		expect(
 			(await readProject(api, project.id)).repos,
 			"the project keeps only its original repo",
-		).toEqual([{ owner: "acme", name: "api", defaultBranch: "main" }]);
+		).toEqual([
+			{ kind: "github", owner: "acme", name: "api", defaultBranch: "main" },
+		]);
 	},
 );
 
@@ -161,8 +178,8 @@ test("detaching a project's last repo is refused and the repo stays", async () =
 	const { api } = await serve();
 	const project = await createProject(api, ["acme/api", "acme/web"]);
 	const detach = (name: string) =>
-		api.projects[":projectId"].repos[":owner"][":name"].$delete({
-			param: { projectId: project.id, owner: "acme", name },
+		api.projects[":projectId"].repos[":key"].$delete({
+			param: { projectId: project.id, key: encodeURIComponent(`acme/${name}`) },
 		});
 
 	expect(
@@ -173,7 +190,166 @@ test("detaching a project's last repo is refused and the repo stays", async () =
 	expect(refused.status).toBe(409);
 	expect((await errorOf(refused)).message).toContain("acme/api");
 	expect((await readProject(api, project.id)).repos).toEqual([
-		{ owner: "acme", name: "api", defaultBranch: "main" },
+		{ kind: "github", owner: "acme", name: "api", defaultBranch: "main" },
+	]);
+});
+
+test("a GitHub URL, an SSH URL, and owner/name each name a GitHub repo", async () => {
+	const { api } = await serve();
+	const project = await createProject(api, [
+		"https://github.com/acme/api/",
+		"git@github.com:acme/web.git",
+	]);
+	expect(project.repos).toEqual([
+		{ kind: "github", owner: "acme", name: "api", defaultBranch: "main" },
+		{ kind: "github", owner: "acme", name: "web", defaultBranch: "trunk" },
+	]);
+
+	const again = await api.projects[":projectId"].repos.$post({
+		param: { projectId: project.id },
+		json: { repo: "https://github.com/ACME/api.git" },
+	});
+	expect(again.status).toBe(200);
+	expect(
+		(await readProject(api, project.id)).repos,
+		"the URL named a repo the project already has",
+	).toHaveLength(2);
+});
+
+/** A folder under a temp dir that is not inside any Git repo. */
+function tempFolder(...names: string[]): string {
+	return join(dirname(tempDbPath()), ...names);
+}
+
+test("a project takes a Git repo in a folder on the server's disk, read at its top level, without asking GitHub", async () => {
+	const { api, github } = await serve();
+	const top = tempFolder("checkout-web");
+	await initRepo(top, "trunk");
+	const subfolder = join(top, "src", "app");
+	mkdirSync(subfolder, { recursive: true });
+	const expected = {
+		kind: "local",
+		path: realpathSync(top),
+		name: "checkout-web",
+		defaultBranch: "trunk",
+	};
+
+	const project = await createProject(api, [top]);
+	expect(project.repos).toEqual([expected]);
+	expect(github.requests, "a folder needs no GitHub").toEqual([]);
+
+	const other = await createProject(api, [subfolder]);
+	expect(other.repos, "a subfolder resolves to its repo's top level").toEqual([
+		expected,
+	]);
+
+	await git(top, "switch", "--quiet", "--create", "release");
+	const attached = await api.projects[":projectId"].repos.$post({
+		param: { projectId: project.id },
+		json: { repo: `${top}/` },
+	});
+	expect(attached.status).toBe(200);
+	expect(
+		(await readProject(api, project.id)).repos,
+		"attaching the same folder again keeps the stored repo",
+	).toEqual([expected]);
+});
+
+test("a leading ~ in a folder path is the server's home folder", async () => {
+	const home = tempFolder("home");
+	await initRepo(join(home, "work", "billing"), "main");
+	vi.stubEnv("HOME", home);
+	onTestFinished(() => {
+		vi.unstubAllEnvs();
+	});
+	const { api } = await serve();
+
+	const project = await createProject(api, ["~/work/billing"]);
+	expect(project.repos).toEqual([
+		{
+			kind: "local",
+			path: realpathSync(join(home, "work", "billing")),
+			name: "billing",
+			defaultBranch: "main",
+		},
+	]);
+});
+
+test.each<[string, (folder: string) => Promise<void>, string]>([
+	["a path where nothing is", async () => {}, "Check the path"],
+	[
+		"a file",
+		async (folder) => {
+			mkdirSync(dirname(folder), { recursive: true });
+			writeFileSync(folder, "not a folder");
+		},
+		"not a folder",
+	],
+	[
+		"a folder outside any Git repo",
+		async (folder) => {
+			mkdirSync(folder, { recursive: true });
+		},
+		"Run git init and commit",
+	],
+	[
+		"a repo with no commits",
+		async (folder) => {
+			mkdirSync(folder, { recursive: true });
+			await git(folder, "init", "--quiet");
+		},
+		"Commit once",
+	],
+	[
+		"a repo with a detached HEAD",
+		async (folder) => {
+			await initRepo(folder, "main");
+			await git(folder, "switch", "--quiet", "--detach");
+		},
+		"Check out the branch",
+	],
+])(
+	"a project refuses %s as folder_unavailable, says what to do, and creates nothing",
+	async (_, prepare, advice) => {
+		const { api, server } = await serve();
+		const folder = tempFolder("refused");
+		await prepare(folder);
+		const before = await headSeq(server.url);
+
+		const created = await api.projects.$post({
+			json: { name: "Checkout", repos: ["acme/api", folder] },
+		});
+
+		expect(created.status).toBe(422);
+		const error = await errorOf(created);
+		expect(error.code).toBe("folder_unavailable");
+		expect(error.message).toContain(folder);
+		expect(error.message).toContain(advice);
+		expect(await (await api.projects.$get()).json()).toEqual({ projects: [] });
+		expect(await headSeq(server.url), "nothing was written").toBe(before);
+	},
+);
+
+test("a local repo detaches by its path, matched exactly", async () => {
+	const { api } = await serve();
+	const folder = tempFolder("ledger");
+	await initRepo(folder, "main");
+	const path = realpathSync(folder);
+	const project = await createProject(api, ["acme/api", folder]);
+	const detach = (key: string) =>
+		api.projects[":projectId"].repos[":key"].$delete({
+			param: { projectId: project.id, key: encodeURIComponent(key) },
+		});
+
+	expect((await detach(path.toUpperCase())).status).toBe(204);
+	expect(
+		(await readProject(api, project.id)).repos,
+		"a path that differs in case is another folder",
+	).toHaveLength(2);
+
+	expect((await detach(path)).status).toBe(204);
+	expect((await readProject(api, project.id)).repos).toEqual([
+		{ kind: "github", owner: "acme", name: "api", defaultBranch: "main" },
 	]);
 });
 

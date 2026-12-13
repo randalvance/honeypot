@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
-import { mkdir } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
+import { basename, join } from "node:path";
 
 const fixture = "Fixture <fixture@example.invalid>";
 
@@ -70,4 +71,22 @@ export async function seedRepo(
 		"",
 	].join("\n");
 	await run(dir, ["fast-import", "--quiet"], stream);
+}
+
+/** A repo with a working tree at `dir` whose `branch` holds one commit adding `README.md` as `# <folder name>\n`. */
+export async function initRepo(dir: string, branch: string): Promise<void> {
+	await mkdir(dir, { recursive: true });
+	await run(dir, ["init", "--quiet", `--initial-branch=${branch}`]);
+	await writeFile(join(dir, "README.md"), `# ${basename(dir)}\n`);
+	await run(dir, ["add", "README.md"]);
+	await run(dir, [
+		"-c",
+		"commit.gpgsign=false",
+		"-c",
+		"core.hooksPath=/dev/null",
+		"commit",
+		"--quiet",
+		"--message",
+		`Seed ${basename(dir)}`,
+	]);
 }
