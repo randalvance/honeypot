@@ -81,6 +81,21 @@ export function repoRef(
 	}
 }
 
+/** What a repo source names, read before it is added. `usedBy` lists the projects that already have the repo. */
+export type RepoInspection =
+	| {
+			readonly kind: "github";
+			readonly repo: GitHubRepoRef;
+			readonly usedBy: readonly Pick<Project, "id" | "name">[];
+	  }
+	| {
+			readonly kind: "local";
+			readonly repo: LocalRepoRef;
+			/** The lines `git status --porcelain` prints in the folder. A run never sees these changes. */
+			readonly uncommitted: number;
+			readonly usedBy: readonly Pick<Project, "id" | "name">[];
+	  };
+
 /** Where to find a repo, parsed from what a person typed. A local path may still start with `~`. */
 export type RepoSource =
 	| { readonly kind: "github"; readonly repo: RepoName }

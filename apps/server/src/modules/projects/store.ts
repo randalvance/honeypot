@@ -17,6 +17,7 @@ import {
 	type Project,
 	ProjectId,
 	type ProjectSummary,
+	type RepoInspection,
 	type RepoKey,
 	type RepoRef,
 	type RepoSource,
@@ -48,6 +49,8 @@ export interface Projects {
 	attachRepo(id: ProjectId, source: RepoSource): Promise<RepoRef>;
 	/** Idempotent. Detaching the last repo is a `conflict`, decided in the same transaction as the delete. */
 	detachRepo(id: ProjectId, key: RepoKey): void;
+	/** Resolves the source as create and attach do, and throws as they do, but writes nothing. */
+	inspect(source: RepoSource): Promise<RepoInspection>;
 	addArtifact(id: ProjectId, input: NewArtifact): Promise<Artifact>;
 	readArtifactFile(id: ProjectId, artifactId: ArtifactId): ArtifactFile;
 	addContext(id: ProjectId, input: ContextInput): ContextEntry;
@@ -213,6 +216,37 @@ export function createProjects(deps: {
 					.run();
 				return { value: undefined, events: changed(id) };
 			});
+		},
+
+		async inspect(source) {
+			const usedBy = (key: RepoKey) =>
+				db.read
+					.select({
+						id: projects.id,
+						name: projects.name,
+						key: projectRepos.key,
+					})
+					.from(projectRepos)
+					.innerJoin(projects, eq(projects.id, projectRepos.projectId))
+					.orderBy(asc(sql`${projects}.rowid`))
+					.all()
+					.filter((row) => sameRepoKey(row.key, key))
+					.map(({ id, name }) => ({ id, name }));
+			switch (source.kind) {
+				case "github": {
+					const [repo] = await github.resolve([source.repo]);
+					return { kind: "github", repo, usedBy: usedBy(repoKey(repo)) };
+				}
+				case "local": {
+					const repo = await local.resolve(source.path);
+					return {
+						kind: "local",
+						repo,
+						uncommitted: await local.uncommitted(repo),
+						usedBy: usedBy(repoKey(repo)),
+					};
+				}
+			}
 		},
 
 		async addArtifact(id, input) {

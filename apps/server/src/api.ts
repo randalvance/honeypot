@@ -28,6 +28,7 @@ export type {
 	Project,
 	ProjectId,
 	ProjectSummary,
+	RepoInspection,
 	RepoKey,
 	RepoRef,
 } from "./modules/projects/model.ts";

@@ -25,6 +25,7 @@ const ArtifactParam = z.object({
 const ContextParam = z.object({ projectId: ProjectId, contextId: ContextId });
 
 const AttachRepo = z.object({ repo: RepoSource });
+const InspectQuery = z.object({ source: RepoSource });
 
 const multipartOverheadBytes = 64 * 1024;
 
@@ -125,6 +126,13 @@ export function projectsRoute(projects: Projects) {
 				return c.json({ entry }, 200);
 			},
 		);
+}
+
+export function repoSourcesRoute(projects: Projects) {
+	return new Hono().get("/", validate("query", InspectQuery), async (c) => {
+		const { source } = c.req.valid("query");
+		return c.json({ inspection: await projects.inspect(source) }, 200);
+	});
 }
 
 function attachment(name: string): string {

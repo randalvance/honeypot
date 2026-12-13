@@ -16,7 +16,7 @@ import {
 } from "./modules/agents/routes.ts";
 import type { SkillsLibrary } from "./modules/agents/skills.ts";
 import type { Agents } from "./modules/agents/store.ts";
-import { projectsRoute } from "./modules/projects/routes.ts";
+import { projectsRoute, repoSourcesRoute } from "./modules/projects/routes.ts";
 import type { Projects } from "./modules/projects/store.ts";
 import { runsRoute } from "./modules/runs/routes.ts";
 import type { Runs } from "./modules/runs/store.ts";
@@ -40,6 +40,7 @@ export function createApp(
 		.get("/health", (c) => c.json({ ok: true as const }, 200))
 		.route("/events", eventsRoute(db))
 		.route("/projects", projectsRoute(projects))
+		.route("/repo-sources", repoSourcesRoute(projects))
 		.route("/companion", companionRoute(agents))
 		.route("/minions", minionsRoute(agents))
 		.route("/skills", skillsRoute(library))

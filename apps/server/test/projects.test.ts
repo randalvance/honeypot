@@ -1,4 +1,10 @@
-import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import {
+	mkdirSync,
+	readFileSync,
+	realpathSync,
+	utimesSync,
+	writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { hc } from "hono/client";
 import { expect, expectTypeOf, onTestFinished, test, vi } from "vitest";
@@ -352,6 +358,129 @@ test("a local repo detaches by its path, matched exactly", async () => {
 		{ kind: "github", owner: "acme", name: "api", defaultBranch: "main" },
 	]);
 });
+
+async function inspect(api: Api, source: string) {
+	return api["repo-sources"].$get({ query: { source } });
+}
+
+async function inspected(api: Api, source: string) {
+	const response = await inspect(api, source);
+	if (response.status !== 200) {
+		throw new Error(`inspect answered ${response.status}`);
+	}
+	return (await response.json()).inspection;
+}
+
+test("inspecting a GitHub source shows the repo and the projects that use it, and writes nothing", async () => {
+	const { api, server } = await serve();
+	expect(await inspected(api, "https://github.com/ACME/api.git")).toEqual({
+		kind: "github",
+		repo: {
+			kind: "github",
+			owner: "acme",
+			name: "api",
+			defaultBranch: "main",
+		},
+		usedBy: [],
+	});
+
+	const project = await createProject(api, ["acme/api"]);
+	const head = await headSeq(server.url);
+	expect((await inspected(api, "git@github.com:acme/API.git")).usedBy).toEqual([
+		{ id: project.id, name: "Checkout" },
+	]);
+	expect(await headSeq(server.url), "inspecting wrote nothing").toBe(head);
+});
+
+test("inspecting a GitHub repo the token cannot read is repo_unavailable", async () => {
+	const { api } = await serve();
+	const response = await inspect(api, "acme/sso");
+	expect(response.status).toBe(422);
+	expect(await errorOf(response)).toMatchObject({
+		code: "repo_unavailable",
+		repos: ["acme/sso"],
+	});
+});
+
+test("inspecting a folder names its repo, counts its uncommitted changes, names the projects that use it, and leaves the repo's index alone", async () => {
+	const { api } = await serve();
+	const top = tempFolder("payments");
+	await initRepo(top, "main");
+	writeFileSync(join(top, "notes.txt"), "kept\n");
+	await git(top, "add", "notes.txt");
+	await git(
+		top,
+		"-c",
+		"commit.gpgsign=false",
+		"-c",
+		"core.hooksPath=/dev/null",
+		"commit",
+		"--quiet",
+		"--message",
+		"Add notes",
+	);
+	writeFileSync(join(top, "README.md"), "# payments\nhalf-done\n");
+	writeFileSync(join(top, "draft.txt"), "untracked\n");
+	const later = new Date(Date.now() + 60_000);
+	utimesSync(join(top, "notes.txt"), later, later);
+	const index = readFileSync(join(top, ".git", "index"));
+	const subfolder = join(top, "src");
+	mkdirSync(subfolder);
+	const repo = {
+		kind: "local",
+		path: realpathSync(top),
+		name: "payments",
+		defaultBranch: "main",
+	};
+
+	expect(await inspected(api, subfolder)).toEqual({
+		kind: "local",
+		repo,
+		uncommitted: 2,
+		usedBy: [],
+	});
+	expect(
+		readFileSync(join(top, ".git", "index")),
+		"a touched but unchanged file did not make git rewrite the index",
+	).toEqual(index);
+
+	const project = await createProject(api, [top]);
+	expect((await inspected(api, top)).usedBy).toEqual([
+		{ id: project.id, name: "Checkout" },
+	]);
+});
+
+test("inspecting a folder outside any Git repo is folder_unavailable", async () => {
+	const { api } = await serve();
+	const folder = tempFolder("plain");
+	mkdirSync(folder);
+	const response = await inspect(api, folder);
+	expect(response.status).toBe(422);
+	expect((await errorOf(response)).code).toBe("folder_unavailable");
+});
+
+test.each([
+	["a source that names nothing", "?source=acme"],
+	["no source", ""],
+])(
+	"inspecting %s is a 400 at source, before asking GitHub",
+	async (_, query) => {
+		const { api, github, server } = await serve();
+		const response = await fetch(
+			new URL(`/api/repo-sources${query}`, server.url),
+		);
+		expect(response.status).toBe(400);
+		expect(await errorOf(response)).toMatchObject({
+			code: "invalid_request",
+			issues: [expect.objectContaining({ path: "source" })],
+		});
+		expect(github.requests).toEqual([]);
+		expect(
+			(await inspect(api, "acme/api")).status,
+			"a valid source answers",
+		).toBe(200);
+	},
+);
 
 test("an uploaded file downloads as the same bytes after a restart", async () => {
 	const dbPath = tempDbPath();

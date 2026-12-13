@@ -17,6 +17,7 @@ This page defines the words Honeypot uses and the data shape behind each one. Co
 | Local repo | A Git repo in a folder on the server's disk. Honeypot reads it and never writes to it. |
 | Repo key | One repo's identity: `owner/name` for a GitHub repo and the folder's path for a local repo. |
 | Repo source | What a person types to name a repo: `owner/name`, a GitHub URL, or an absolute folder path. |
+| Repo inspection | What Honeypot reads about a repo source before it is added: the repo it names, the projects that already have it, and a local repo's uncommitted changes. It writes nothing. |
 | Artifact | A file, link, or note that belongs to a project. Minions read artifacts and produce new ones. |
 | Context | Standing knowledge about a project, such as conventions and architecture notes. Every agent that works on the project receives it. |
 | Task | One piece of software work in a project. A task can mirror a GitHub issue. |
@@ -68,6 +69,10 @@ type RepoRef =
 type RepoSource =
 	| { kind: "github"; repo: string }
 	| { kind: "local"; path: string };
+
+type RepoInspection =
+	| { kind: "github"; repo: Extract<RepoRef, { kind: "github" }>; usedBy: Pick<Project, "id" | "name">[] }
+	| { kind: "local"; repo: Extract<RepoRef, { kind: "local" }>; uncommitted: number; usedBy: Pick<Project, "id" | "name">[] };
 
 type Artifact =
 	| { kind: "file"; id: ArtifactId; name: string; mediaType: string; size: number; producedBy?: RunId }
@@ -179,7 +184,7 @@ interface Handoff {
 
 A run copies its repo and its minion's name when it starts, so it reads the same after the minion is renamed or deleted. Its branch is `honeypot/run-<id>`. `head` is the branch's tip after Honeypot's commit. `workspace_failed` means Honeypot could not clone, add the worktree, or commit. `agent_failed` means the minion's agent ended with an error. `interrupted` means the server stopped during the run. When workflows arrive, a run gains `taskId`, `playbookId`, `workflowId`, the current `step`, and its `handoffs`.
 
-A local repo's `path` is the top level of its Git repo with symlinks resolved, so a subfolder names its repo's top level. Its `name` is the folder's name, and its `defaultBranch` is the branch checked out when it was added. A repo's key is `owner/name` or the path. The API names a repo by its key, and GitHub keys compare ignoring case while local keys compare exactly. A repo source is parsed from one string: `https://github.com/owner/name`, `git@github.com:owner/name.git`, and `owner/name` name a GitHub repo, and a string that starts with `/` or `~` names a folder, with `~` as the server's home folder.
+A local repo's `path` is the top level of its Git repo with symlinks resolved, so a subfolder names its repo's top level. Its `name` is the folder's name, and its `defaultBranch` is the branch checked out when it was added. A repo's key is `owner/name` or the path. The API names a repo by its key, and GitHub keys compare ignoring case while local keys compare exactly. A repo source is parsed from one string: `https://github.com/owner/name`, `git@github.com:owner/name.git`, and `owner/name` name a GitHub repo, and a string that starts with `/` or `~` names a folder, with `~` as the server's home folder. A repo inspection's `uncommitted` counts the lines `git status --porcelain` prints in the folder, untracked files included.
 
 A file artifact has a name, a media type, and a size instead of a path, because its bytes live in the database next to its row.
 

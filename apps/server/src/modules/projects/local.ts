@@ -13,6 +13,8 @@ export interface LocalRepos {
 	 * It only reads: it never writes to the folder or its repo.
 	 */
 	resolve(path: string): Promise<LocalRepoRef>;
+	/** How many changes `git status --porcelain` lists in the repo's folder, untracked files included. Only reads. */
+	uncommitted(repo: LocalRepoRef): Promise<number>;
 }
 
 export function createLocalRepos(): LocalRepos {
@@ -68,6 +70,11 @@ export function createLocalRepos(): LocalRepos {
 				name: basename(top) || top,
 				defaultBranch: branch,
 			};
+		},
+
+		async uncommitted(repo) {
+			const status = await read(repo.path, ["status", "--porcelain"]);
+			return status === "" ? 0 : status.split("\n").length;
 		},
 	};
 }
