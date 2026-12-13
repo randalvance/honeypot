@@ -14,7 +14,7 @@ export default defineConfig({
 	plugins: [react(), tailwindcss()],
 	resolve: { tsconfigPaths: true },
 	server: {
-		host: "127.0.0.1",
+		host: "0.0.0.0",
 		port: Number(env.HONEYPOT_WEB_PORT ?? 5173),
 		strictPort: true,
 		proxy: { "/api": `http://127.0.0.1:${env.HONEYPOT_PORT}` },

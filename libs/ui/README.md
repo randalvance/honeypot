@@ -28,7 +28,7 @@ Anything that composes these around a domain concept lives in the app that uses 
 Run these inside the dev container (see the root `AGENTS.md`):
 
 ```bash
-scripts/devcontainer.sh pnpm storybook                              # http://127.0.0.1:6006
+scripts/devcontainer.sh pnpm storybook                              # http://localhost:6006
 scripts/devcontainer.sh pnpm nx run @primepaw/ui:build-storybook    # static build in libs/ui/storybook-static
 scripts/devcontainer.sh pnpm nx run @primepaw/ui:build              # library build in libs/ui/dist
 scripts/devcontainer.sh pnpm nx run @primepaw/ui:typecheck
