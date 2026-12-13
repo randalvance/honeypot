@@ -31,6 +31,7 @@ const pages: Record<string, string> = {
 	"Settings: general": "#/settings",
 	"Settings: workspaces": "#/settings/workspaces",
 	"Settings: workspace": "#/settings/workspaces/ws-web",
+	"Settings: new workspace": "#/settings/workspaces/new",
 	"Settings: agents": "#/settings/agents",
 	"Settings: agent": "#/settings/agents/coder",
 	"Settings: skills": "#/settings/skills",
@@ -280,5 +281,40 @@ test.describe("Thread Git view", () => {
 			testInfo,
 			"a thread with the Git sheet open",
 		);
+	});
+});
+
+// The New workspace dialog with a source found and checked.
+test.describe("New workspace", () => {
+	test("A repo, then a folder that isn't a repo", async ({
+		page,
+	}, testInfo) => {
+		await page.goto("/#/settings/workspaces/new");
+		const field = page.getByRole("textbox", { name: "Git URL or folder path" });
+		await field.fill("https://github.com/primepaw/mobile");
+		await expect(page.getByText(/Clones/)).toBeVisible();
+		await expectNoViolations(page, testInfo, "a repo found from a URL");
+
+		await field.fill("~/dev/primepaw/scratch");
+		await expect(page.getByText("Run git init here first")).toBeVisible();
+		await expectNoViolations(page, testInfo, "a folder that isn't a repo");
+	});
+
+	test("A repo that's already cloned", async ({ page }, testInfo) => {
+		await page.goto("/#/settings/workspaces/new");
+		await page
+			.getByRole("textbox", { name: "Git URL or folder path" })
+			.fill("primepaw/web");
+		await expect(page.getByText("already cloned here")).toBeVisible();
+		await expectNoViolations(page, testInfo, "a repo already on disk");
+	});
+
+	test("A folder another workspace uses", async ({ page }, testInfo) => {
+		await page.goto("/#/settings/workspaces/new");
+		await page
+			.getByRole("textbox", { name: "Git URL or folder path" })
+			.fill("~/dev/primepaw/web");
+		await expect(page.getByText("already uses this folder")).toBeVisible();
+		await expectNoViolations(page, testInfo, "a folder already in a workspace");
 	});
 });
