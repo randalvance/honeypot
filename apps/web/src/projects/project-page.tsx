@@ -13,6 +13,7 @@ import { Field } from "@/components/field";
 import { client, unwrap } from "@/lib/api";
 import { projectQueries } from "@/lib/queries";
 import { FormError } from "@/projects/form-error";
+import { RepoSourceField, useRepoSource } from "@/projects/repo-source-field";
 import { repoKey } from "@/projects/repos";
 
 const projectApi = client.api.projects[":projectId"];
@@ -37,14 +38,7 @@ function ProjectView({ project }: { project: Project }) {
 						<RepoItem key={repoKey(repo)} projectId={project.id} repo={repo} />
 					))}
 				</ul>
-				<SingleFieldForm
-					label="Attach repo"
-					placeholder="owner/name"
-					action="Attach"
-					submit={(repo) =>
-						unwrap(projectApi.repos.$post({ param, json: { repo } }))
-					}
-				/>
+				<AttachRepoForm projectId={project.id} />
 			</Section>
 			<Section title="Artifacts">
 				<ul aria-label="Artifacts" className="flex flex-col gap-2">
@@ -148,6 +142,32 @@ function RepoItem({
 			</div>
 			<FormError error={detach.error} />
 		</li>
+	);
+}
+
+function AttachRepoForm({ projectId }: { projectId: ProjectId }) {
+	const source = useRepoSource();
+	const attach = useMutation({
+		mutationFn: (repo: string) =>
+			unwrap(projectApi.repos.$post({ param: { projectId }, json: { repo } })),
+		onSuccess: () => source.setText(""),
+	});
+	const repo = source.found?.repo;
+	return (
+		<form
+			onSubmit={onSubmit(() => {
+				if (repo && !attach.isPending) attach.mutate(repoKey(repo));
+			})}
+			className="flex flex-col gap-2"
+		>
+			<RepoSourceField id="attach-repo" source={source} />
+			<div>
+				<Button type="submit" disabled={!repo || attach.isPending}>
+					Attach repo
+				</Button>
+			</div>
+			<FormError error={attach.error} />
+		</form>
 	);
 }
 
