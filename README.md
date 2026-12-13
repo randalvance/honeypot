@@ -19,7 +19,7 @@ scripts/devcontainer.sh up
 scripts/devcontainer.sh pnpm dev
 ```
 
-`pnpm dev` starts the server on `http://127.0.0.1:4317` and the web app on `http://127.0.0.1:5173`, both inside the container. The web app sends `/api` requests to the server. The development database is `apps/server/.data/honeypot.db`. Set `HONEYPOT_DB_PATH` to use a different file. Agent profiles pick skills from the skills library, a `skills` folder next to the database that holds one Agent Skills folder per skill. Set `HONEYPOT_SKILLS_DIR` to use a different folder. The server checks each project repo against GitHub with `GITHUB_TOKEN`, or with `gh auth token` when that is unset. Set `GITHUB_API_URL` for GitHub Enterprise.
+`pnpm dev` starts the web app on `http://localhost:5173` and the server on port 4317 inside the container. The web app sends `/api` requests to the server. The dev container publishes the web app, the prototype, and Storybook on `localhost`. When another checkout's container already holds one of those ports, Docker gives this container the next free port in the range that `.devcontainer/devcontainer.json` lists, and `docker ps` shows which one. The development database is `apps/server/.data/honeypot.db`. Set `HONEYPOT_DB_PATH` to use a different file. Agent profiles pick skills from the skills library, a `skills` folder next to the database that holds one Agent Skills folder per skill. Set `HONEYPOT_SKILLS_DIR` to use a different folder. The server checks each project repo against GitHub with `GITHUB_TOKEN`, or with `gh auth token` when that is unset. Set `GITHUB_API_URL` for GitHub Enterprise.
 
 A run clones its project repo into a `workspace` folder next to the database and works in its own git worktree and branch there. Set `HONEYPOT_WORKSPACE_DIR` to use a different folder. Repos clone from `https://github.com`. Set `GITHUB_SERVER_URL` for GitHub Enterprise. Minions run through the Claude Agent SDK, which needs `ANTHROPIC_API_KEY`, and the dev container passes it in from your shell. Set `HONEYPOT_RUNTIME=stub` to run minions with the stub the tests use, which appends the brief to the repo's README. [ADR 0003](docs/adr/0003-agent-runtime.md) says how runs work.
 
@@ -30,8 +30,8 @@ A run clones its project repo into a `workspace` folder next to the database and
 | `pnpm test` | Vitest server tests, including the restart test. The run tests need `git`. Also every Storybook story of `libs/ui` and the prototype's Playwright tests, both in five themes. Those two need Chromium. The story tests run first, in their own Nx run ([ADR 0004](docs/adr/0004-ui-library.md) says why) |
 | `pnpm db:check` | Fails if a schema change has no migration |
 | `pnpm smoke` | The Playwright browser tests. Playwright runs Vite on port 5273, and each test starts its own server on port 4417 with a fresh database and a local GitHub stub |
-| `pnpm storybook` | Storybook for `libs/ui` on `http://127.0.0.1:6006` |
-| `pnpm prototype` | The prototype on `http://127.0.0.1:5180` |
+| `pnpm storybook` | Storybook for `libs/ui` on `http://localhost:6006` |
+| `pnpm prototype` | The prototype on `http://localhost:5180` |
 | `pnpm design-system` | Rebuilds the generated files in `design-system/` from `libs/ui` and renders every preview. CI fails when the committed files differ from a fresh build |
 
 [Nx](https://nx.dev) runs each project's `package.json` scripts as tasks. The projects are the two apps, `@primepaw/ui`, and `@primepaw/prototype`. Nx caches `typecheck`, `test`, `db:check`, `build`, and `build-storybook`, so a rerun with no file changes replays the stored result. Nx hides the output of a task that passes. Add `--output-style=static` to see it. To run one project's script, use `pnpm nx run <project>:<script>`, such as `pnpm nx run @honeypot/server:test`. [ADR 0002](docs/adr/0002-nx.md) says why.
