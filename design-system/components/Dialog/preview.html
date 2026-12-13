@@ -1,0 +1,22 @@
+<!-- @dsCard group="Overlays" height=260 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Dialog — preview</title></head>
+<body>
+<div id="root" class="p-4"></div>
+<script>
+  var P = window.Primepaw, L = P.Lucide, h = React.createElement;
+  function mount(el) {
+    ReactDOM.createRoot(document.getElementById('root')).render(h(P.TooltipProvider, { delayDuration: 0 }, el));
+  }
+mount(h(P.Dialog, { open: true, modal: false },
+    h(P.DialogContent, { showCloseButton: false, onInteractOutside: function (e) { e.preventDefault(); } },
+      h(P.DialogHeader, null,
+        h(P.DialogTitle, null, 'Delete “Reviewer”?'),
+        h(P.DialogDescription, null, 'Reviewer is linked to 2 workspaces and 1 factory. They will stop routing work to it. This cannot be undone.')),
+      h(P.DialogFooter, null,
+        h(P.Button, { variant: 'outline' }, 'Cancel'),
+        h(P.Button, { variant: 'destructive' }, 'Delete agent')))));
+</script>
+</body>
+</html>

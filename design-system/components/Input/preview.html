@@ -1,0 +1,19 @@
+<!-- @dsCard group="Forms" height=190 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Input — preview</title></head>
+<body>
+<div id="root" class="p-4"></div>
+<script>
+  var P = window.Primepaw, L = P.Lucide, h = React.createElement;
+  function mount(el) {
+    ReactDOM.createRoot(document.getElementById('root')).render(h(P.TooltipProvider, { delayDuration: 0 }, el));
+  }
+mount(h('div', { className: 'flex w-80 flex-col gap-3' },
+    h('div', { className: 'grid gap-1.5' }, h(P.Label, { htmlFor: 'name' }, 'Name'), h(P.Input, { id: 'name', defaultValue: 'Reviewer' })),
+    h(P.Input, { 'aria-label': 'Search threads', placeholder: 'Search threads…' }),
+    h(P.Input, { 'aria-label': 'Ticket prefix', 'aria-invalid': true, defaultValue: 'paw 84' }),
+    h(P.Input, { 'aria-label': 'Workspace path', disabled: true, defaultValue: '~/code/storefront' })));
+</script>
+</body>
+</html>

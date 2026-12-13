@@ -1,0 +1,22 @@
+<!-- @dsCard group="Files" height=190 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>ResizeHandle — preview</title></head>
+<body>
+<div id="root" class="p-4"></div>
+<script>
+  var P = window.Primepaw, L = P.Lucide, h = React.createElement;
+  function mount(el) {
+    ReactDOM.createRoot(document.getElementById('root')).render(h(P.TooltipProvider, { delayDuration: 0 }, el));
+  }
+function Panes() {
+    var s = React.useState(300);
+    return h('div', { className: 'flex h-36 w-[44rem] overflow-hidden rounded-lg border text-sm text-muted-foreground' },
+      h('div', { className: 'flex min-w-0 flex-1 items-center justify-center' }, 'Conversation'),
+      h(P.ResizeHandle, { value: s[0], min: 240, max: 480, defaultValue: 300, onChange: s[1], panel: 'right', 'aria-label': 'Resize the Files panel' }),
+      h('div', { className: 'flex shrink-0 items-center justify-center bg-sidebar tabular-nums', style: { width: s[0] } }, 'Files · ' + s[0] + 'px'));
+  }
+  mount(h(Panes));
+</script>
+</body>
+</html>

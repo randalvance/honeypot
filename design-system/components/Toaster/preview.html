@@ -1,0 +1,24 @@
+<!-- @dsCard group="Overlays" height=200 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Toaster — preview</title></head>
+<body>
+<div id="root" class="p-4"></div>
+<script>
+  var P = window.Primepaw, L = P.Lucide, h = React.createElement;
+  function mount(el) {
+    ReactDOM.createRoot(document.getElementById('root')).render(h(P.TooltipProvider, { delayDuration: 0 }, el));
+  }
+function Demo() {
+  React.useEffect(function () {
+    P.toast('Approved', { id: 'undo', description: 'Approve the plan for the gift card balance check?', duration: Infinity, action: { label: 'Undo', onClick: function () {} } });
+    P.toast('Coder has a question', { id: 'arrival', description: 'Which address provider should checkout use?', duration: Infinity, action: { label: 'View', onClick: function () {} } });
+  }, []);
+  return h('div', { className: 'h-40 w-[26rem]' },
+    h('p', { className: 'text-sm text-muted-foreground' }, 'Toasts stack at the bottom right of the window.'),
+    h(P.Toaster, { expand: true, position: 'bottom-right' }));
+}
+mount(h(Demo));
+</script>
+</body>
+</html>

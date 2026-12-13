@@ -11,8 +11,8 @@
 			"!.claude",
 			"!**/*.md",
 			"!apps/server/drizzle/meta",
-			"!docs/prototypes",
 			"!.impeccable",
+			"!design-system",
 			"!.devcontainer/devcontainer-lock.json"
 		]
 	},

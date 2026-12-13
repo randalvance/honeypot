@@ -1,0 +1,31 @@
+<!-- @dsCard group="Actions" height=120 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Button — preview</title></head>
+<body>
+<div id="root" class="p-4"></div>
+<script>
+  var P = window.Primepaw, L = P.Lucide, h = React.createElement;
+  function mount(el) {
+    ReactDOM.createRoot(document.getElementById('root')).render(h(P.TooltipProvider, { delayDuration: 0 }, el));
+  }
+var icon = function (Glyph) { return h(Glyph, { 'data-icon': 'inline-start' }); };
+  mount(h('div', { className: 'flex flex-col gap-3' },
+    h('div', { className: 'flex flex-wrap items-center gap-2' },
+      h(P.Button, null, 'Create factory'),
+      h(P.Button, { variant: 'outline' }, 'Cancel'),
+      h(P.Button, { variant: 'secondary' }, 'Duplicate'),
+      h(P.Button, { variant: 'ghost' }, 'Discard'),
+      h(P.Button, { variant: 'destructive' }, icon(L.Trash2Icon), 'Delete agent'),
+      h(P.Button, { variant: 'link' }, 'View mcp.json')),
+    h('div', { className: 'flex flex-wrap items-center gap-2' },
+      h(P.Button, { size: 'xs', variant: 'outline' }, 'xs'),
+      h(P.Button, { size: 'sm', variant: 'outline' }, icon(L.UploadIcon), 'Upload photo'),
+      h(P.Button, { variant: 'outline' }, 'Default'),
+      h(P.Button, { size: 'lg', variant: 'outline' }, 'Large'),
+      h(P.Button, { size: 'icon', variant: 'outline', 'aria-label': 'Settings' }, h(L.SettingsIcon)),
+      h(P.Button, { size: 'icon-sm', variant: 'ghost', 'aria-label': 'More' }, h(L.EllipsisIcon)),
+      h(P.Button, { disabled: true }, 'Disabled'))));
+</script>
+</body>
+</html>

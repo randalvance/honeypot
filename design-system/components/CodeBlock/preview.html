@@ -1,0 +1,20 @@
+<!-- @dsCard group="Chat" height=230 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>CodeBlock — preview</title></head>
+<body>
+<div id="root" class="p-4"></div>
+<script>
+  var P = window.Primepaw, L = P.Lucide, h = React.createElement;
+  function mount(el) {
+    ReactDOM.createRoot(document.getElementById('root')).render(h(P.TooltipProvider, { delayDuration: 0 }, el));
+  }
+var code = "// wait for suggestions, not a fixed timeout\nawait page.fill('#address', '1 Infinite Loop')\nconst list = page.getByRole('listbox')\nawait expect(list).toBeVisible({ timeout: 5000 })";
+  mount(h('div', { className: 'w-[40rem]' },
+    h(P.CodeBlock, { code: code, language: 'ts', showLineNumbers: true },
+      h(P.CodeBlockHeader, null,
+        h(P.CodeBlockTitle, null, h(P.CodeBlockFilename, null, 'tests/checkout.spec.ts')),
+        h(P.CodeBlockActions, null, h(P.CodeBlockCopyButton))))));
+</script>
+</body>
+</html>

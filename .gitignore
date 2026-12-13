@@ -4,6 +4,8 @@ apps/server/.data/
 .env.local
 playwright-report/
 test-results/
+dist/
+storybook-static/
 
 # Claude Code machine-local settings (Impeccable installs its hooks here)
 .claude/settings.local.json

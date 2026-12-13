@@ -1,9 +1,7 @@
+import { Button, Input, Label } from "@primepaw/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 import { Link, useNavigate } from "react-router";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { client, unwrap } from "@/lib/api";
 import { projectQueries } from "@/lib/queries";
 import { FormError } from "@/projects/form-error";

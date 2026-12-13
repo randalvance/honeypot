@@ -1,0 +1,31 @@
+<!-- @dsCard group="Overlays" height=210 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>ContextMenu — preview</title></head>
+<body>
+<div id="root" class="p-4"></div>
+<script>
+  var P = window.Primepaw, L = P.Lucide, h = React.createElement;
+  function mount(el) {
+    ReactDOM.createRoot(document.getElementById('root')).render(h(P.TooltipProvider, { delayDuration: 0 }, el));
+  }
+mount(h(P.ContextMenu, null,
+    h(P.ContextMenuTrigger, { asChild: true },
+      h('div', { id: 'target', className: 'flex h-9 w-64 items-center gap-2 rounded-md border bg-sidebar px-3 text-[13px]' },
+        h(P.FileTypeGlyph, { name: 'checkout.spec.ts', className: 'size-3.5 text-muted-foreground' }), 'checkout.spec.ts')),
+    h(P.ContextMenuContent, { className: 'w-52' },
+      h(P.ContextMenuItem, null, h(L.EyeIcon), 'View File'),
+      h(P.ContextMenuItem, null, h(L.ExternalLinkIcon), 'Open in VS Code'),
+      h(P.ContextMenuSeparator),
+      h(P.ContextMenuItem, null, h(L.CopyIcon), 'Copy Path'),
+      h(P.ContextMenuItem, null, h(L.FileSymlinkIcon), 'Copy Relative Path'))));
+  // A context menu only opens from a right-click, so the preview makes one.
+  setTimeout(function () {
+    var el = document.getElementById('target');
+    if (!el) return;
+    var r = el.getBoundingClientRect();
+    el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + 40, clientY: r.bottom + 4 }));
+  }, 200);
+</script>
+</body>
+</html>

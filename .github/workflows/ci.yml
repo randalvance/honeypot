@@ -12,7 +12,7 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -31,12 +31,21 @@ jobs:
       - name: Migrations match schema
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: pnpm db:check
-      - name: Unit tests
-        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        run: pnpm test
       - name: Install Chromium
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: pnpm exec playwright install --with-deps chromium
+      - name: Tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: pnpm test
+      - name: Design system matches the UI library
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          pnpm design-system
+          if [ -n "$(git status --porcelain -- design-system)" ]; then
+            echo "::error::design-system/ is out of date with libs/ui. Run 'scripts/devcontainer.sh pnpm design-system' and commit the output."
+            git status --short -- design-system
+            exit 1
+          fi
       - name: Smoke test
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: pnpm smoke

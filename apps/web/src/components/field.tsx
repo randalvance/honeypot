@@ -1,5 +1,5 @@
+import { Label } from "@primepaw/ui";
 import type { ReactNode } from "react";
-import { Label } from "@/components/ui/label";
 
 export function Field({
 	id,

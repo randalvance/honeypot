@@ -39,14 +39,16 @@ One door, the companion. The human only ever talks to the companion. Spellbooks,
 ## Brand Commitments
 
 - Name: Honeypot. The product's own metaphor (companion, minions, spellbooks, formations) is the voice, used plainly, without irony.
-- Design system: Agentic Factory (https://claude.ai/code/artifact/a4f263ee-d487-44f4-8116-ce6be02cc5e0) is binding for every surface: its components (Station, Line, Console, WorkOrder, Dock, AgentCard, Sign, Chip, Lamp, Tally, Bar, Button, Icon), its tokens, its pink accent on a near-black ground, Barlow Condensed uppercase signage, Instrument Sans text and Azeret Mono data.
-- Design goes to the Design-canvas prototypes under docs/prototypes first, then is applied to the real app under apps/web. Design critique runs against the prototypes.
+- Design system: Primepaw (design-system/README.md, published at https://claude.ai/artifact/5H2XcnffC5FCoSaVbk7TEF) is binding for every surface: its components in libs/ui, its tokens, and its themes.
+- Design goes to the prototype under apps/prototype first, then is applied to the real app under apps/web. Design critique runs against the prototype.
+- Open: the design system and the prototype call the product Primepaw and use their own words (workspace, thread, factory, Triage). Which name and which words the product uses is undecided.
 
 ## Evidence on Hand
 
 - docs/domain.md: the glossary, data shape and rules.
-- docs/prototypes/*.dc.html and canvas.json: eight clickable prototype artboards (Main as the floor, Projects, Agents, Runtime, Formations, Spellbooks, Companion, Board; the Factory artboard was retired into the floor on 2026-11-08), published at https://claude.ai/artifact/1kJmvVZKgLnUy38ktcvFCS.
 - README.md and docs/adr/0001-stack.md: the stack and how to run it.
+- design-system/: the brand book, tokens.json, and a guideline and preview per component.
+- apps/prototype: every screen on mock data, with its Playwright tests in five themes.
 - Absent, never to be fabricated: customers, testimonials, benchmarks, pricing, a logo beyond the zap glyph.
 
 ## Product Principles

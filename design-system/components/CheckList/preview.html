@@ -1,0 +1,28 @@
+<!-- @dsCard group="Display" height=330 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>CheckList — preview</title></head>
+<body>
+<div id="root" class="p-4"></div>
+<script>
+  var P = window.Primepaw, L = P.Lucide, h = React.createElement;
+  function mount(el) {
+    ReactDOM.createRoot(document.getElementById('root')).render(h(P.TooltipProvider, { delayDuration: 0 }, el));
+  }
+mount(h('div', { className: 'grid w-[44rem] grid-cols-2 gap-6' },
+    h(P.CheckList, { checks: [
+      { name: 'typecheck', status: 'passed', duration: '48s' },
+      { name: 'unit', status: 'passed', duration: '2m 14s' },
+      { name: 'e2e', status: 'passed', duration: '6m 02s' },
+      { name: 'a11y', status: 'passed', duration: '1m 31s' }] }),
+    h('div', { className: 'flex flex-col gap-6' },
+      h(P.CheckList, { checks: [
+        { name: 'unit', status: 'passed', duration: '2m 14s' },
+        { name: 'e2e', status: 'failed', duration: '5m 47s', href: '#' },
+        { name: 'bundle size', status: 'skipped' }] }),
+      h(P.CheckList, { checks: [
+        { name: 'typecheck', status: 'passed', duration: '48s' },
+        { name: 'e2e', status: 'running' }] }))));
+</script>
+</body>
+</html>

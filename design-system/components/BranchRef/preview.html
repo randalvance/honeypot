@@ -1,0 +1,18 @@
+<!-- @dsCard group="Display" height=110 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>BranchRef — preview</title></head>
+<body>
+<div id="root" class="p-4"></div>
+<script>
+  var P = window.Primepaw, L = P.Lucide, h = React.createElement;
+  function mount(el) {
+    ReactDOM.createRoot(document.getElementById('root')).render(h(P.TooltipProvider, { delayDuration: 0 }, el));
+  }
+mount(h('div', { className: 'flex flex-col items-start gap-3' },
+    h(P.BranchRef, { name: 'fix/flaky-checkout' }),
+    h(P.BranchRef, { name: 'chore/react-19-3', into: 'main' }),
+    h(P.BranchRef, { name: 'release/2.4', hideIcon: true })));
+</script>
+</body>
+</html>

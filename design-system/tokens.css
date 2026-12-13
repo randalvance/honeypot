@@ -1,0 +1,347 @@
+/* Primepaw — generated from tokens.json */
+
+:root, [data-theme="vscode-dark"] {
+  --background: #1f1f1f;
+  --foreground: #cccccc;
+  --card: #202020;
+  --card-foreground: #cccccc;
+  --popover: #222222;
+  --popover-foreground: #cccccc;
+  --primary: #0078d4;
+  --primary-foreground: #ffffff;
+  --secondary: #313131;
+  --secondary-foreground: #cccccc;
+  --muted: #2a2a2a;
+  --muted-foreground: #9d9d9d;
+  --accent: #2a2d2e;
+  --accent-foreground: #ffffff;
+  --destructive: #f85149;
+  --border: #2b2b2b;
+  --input: #6d6d6d;
+  --ring: #0078d4;
+  --success: #2ea043;
+  --warning: #cca700;
+  --info: #3794ff;
+  --chart-1: #3794ff;
+  --chart-2: #4ec9b0;
+  --chart-3: #dcdcaa;
+  --chart-4: #c586c0;
+  --chart-5: #ce9178;
+  --sidebar: #181818;
+  --sidebar-foreground: #cccccc;
+  --sidebar-primary: #0078d4;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #2a2d2e;
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: #2b2b2b;
+  --sidebar-ring: #0078d4;
+  --syntax-foreground: #d4d4d4;
+  --syntax-background: #1a1a1a;
+  --syntax-token-constant: #4fc1ff;
+  --syntax-token-string: #ce9178;
+  --syntax-token-comment: #6a9955;
+  --syntax-token-keyword: #569cd6;
+  --syntax-token-parameter: #9cdcfe;
+  --syntax-token-function: #dcdcaa;
+  --syntax-token-string-expression: #ce9178;
+  --syntax-token-punctuation: #d4d4d4;
+  --syntax-token-link: #3794ff;
+  --overlay: #0000001a;
+  --entity-blue: #3b82f6;
+  --entity-cyan: #06b6d4;
+  --entity-emerald: #10b981;
+  --entity-lime: #84cc16;
+  --entity-yellow: #eab308;
+  --entity-orange: #f97316;
+  --entity-red: #ef4444;
+  --entity-pink: #ec4899;
+  --entity-purple: #a855f7;
+  --entity-slate: #64748b;
+  --destructive-foreground: #fa8983;
+  --link: #4daafc;
+  --input-fill: #3c3c3c;
+  --success-foreground: #3fb950;
+  --warning-foreground: #cca700;
+  --shadow-xs: 0 1px 2px 0 rgba(0,0,0,0.05);
+  --shadow-sm: 0 1px 3px 0 rgba(0,0,0,0.1), 0 1px 2px -1px rgba(0,0,0,0.1);
+  --shadow-md: 0 4px 6px -1px rgba(0,0,0,0.1), 0 2px 4px -2px rgba(0,0,0,0.1);
+}
+
+[data-theme="vscode-light"] {
+  --background: #ffffff;
+  --foreground: #3b3b3b;
+  --card: #ffffff;
+  --card-foreground: #3b3b3b;
+  --popover: #ffffff;
+  --popover-foreground: #3b3b3b;
+  --primary: #005fb8;
+  --secondary: #e5e5e5;
+  --secondary-foreground: #3b3b3b;
+  --muted: #f2f2f2;
+  --muted-foreground: #676767;
+  --accent: #e8e8e8;
+  --accent-foreground: #1f1f1f;
+  --destructive: #c72e0f;
+  --border: #e5e5e5;
+  --input: #8e8e8e;
+  --ring: #005fb8;
+  --warning: #bf8803;
+  --info: #005fb8;
+  --chart-1: #005fb8;
+  --chart-2: #267f99;
+  --chart-3: #795e26;
+  --chart-4: #af00db;
+  --chart-5: #a31515;
+  --sidebar: #f8f8f8;
+  --sidebar-foreground: #3b3b3b;
+  --sidebar-primary: #005fb8;
+  --sidebar-accent: #e8e8e8;
+  --sidebar-accent-foreground: #1f1f1f;
+  --sidebar-border: #e5e5e5;
+  --sidebar-ring: #005fb8;
+  --syntax-foreground: #3b3b3b;
+  --syntax-background: #f8f8f8;
+  --syntax-token-constant: #0070c1;
+  --syntax-token-string: #a31515;
+  --syntax-token-comment: #008000;
+  --syntax-token-keyword: #0000ff;
+  --syntax-token-parameter: #001080;
+  --syntax-token-function: #795e26;
+  --syntax-token-string-expression: #a31515;
+  --syntax-token-punctuation: #3b3b3b;
+  --syntax-token-link: #005fb8;
+  --destructive-foreground: #b72a0e;
+  --link: #005fb8;
+  --input-fill: #cecece;
+  --success-foreground: #1a6e30;
+  --warning-foreground: #7d5a00;
+}
+
+[data-theme="darcula"] {
+  --background: #2b2b2b;
+  --foreground: #a9b7c6;
+  --card: #313335;
+  --card-foreground: #bbbbbb;
+  --popover: #3c3f41;
+  --popover-foreground: #bbbbbb;
+  --primary: #4279b1;
+  --secondary: #414445;
+  --secondary-foreground: #bbbbbb;
+  --muted: #323232;
+  --muted-foreground: #acacac;
+  --accent: #4b6eaf;
+  --destructive: #c75450;
+  --border: #323232;
+  --input: #888a8a;
+  --ring: #5e94d0;
+  --success: #809972;
+  --warning: #bbb529;
+  --info: #6897bb;
+  --chart-1: #6897bb;
+  --chart-2: #809972;
+  --chart-3: #ffc66d;
+  --chart-4: #a588b5;
+  --chart-5: #cf7f3c;
+  --sidebar: #3c3f41;
+  --sidebar-foreground: #bbbbbb;
+  --sidebar-primary: #4279b1;
+  --sidebar-accent: #0d293e;
+  --sidebar-border: #323232;
+  --sidebar-ring: #5e94d0;
+  --syntax-foreground: #a9b7c6;
+  --syntax-background: #232525;
+  --syntax-token-constant: #a588b5;
+  --syntax-token-string: #809972;
+  --syntax-token-comment: #9a9a9a;
+  --syntax-token-keyword: #cf7f3c;
+  --syntax-token-parameter: #a9b7c6;
+  --syntax-token-function: #ffc66d;
+  --syntax-token-string-expression: #809972;
+  --syntax-token-punctuation: #cf7f3c;
+  --syntax-token-link: #287bde;
+  --destructive-foreground: #e6b2b0;
+  --link: #71acf7;
+  --input-fill: #5e6060;
+  --success-foreground: #9db88c;
+  --warning-foreground: #bbb529;
+}
+
+[data-theme="one-dark-pro"] {
+  --background: #282c34;
+  --foreground: #abb2bf;
+  --card: #2c313a;
+  --card-foreground: #abb2bf;
+  --popover: #21252b;
+  --popover-foreground: #abb2bf;
+  --primary: #61afef;
+  --primary-foreground: #1e2127;
+  --secondary: #3e4452;
+  --secondary-foreground: #d7dae0;
+  --muted: #2c313a;
+  --muted-foreground: #a1a5ac;
+  --accent: #2c313a;
+  --accent-foreground: #d7dae0;
+  --destructive: #e06c75;
+  --border: #181a1f;
+  --input: #757b89;
+  --ring: #528bff;
+  --success: #98c379;
+  --warning: #e5c07b;
+  --info: #61afef;
+  --chart-1: #61afef;
+  --chart-2: #98c379;
+  --chart-3: #e5c07b;
+  --chart-4: #c678dd;
+  --chart-5: #56b6c2;
+  --sidebar: #21252b;
+  --sidebar-foreground: #abb2bf;
+  --sidebar-primary: #61afef;
+  --sidebar-primary-foreground: #1e2127;
+  --sidebar-accent: #2c313a;
+  --sidebar-accent-foreground: #d7dae0;
+  --sidebar-border: #181a1f;
+  --sidebar-ring: #528bff;
+  --syntax-foreground: #abb2bf;
+  --syntax-background: #21252b;
+  --syntax-token-constant: #d19a66;
+  --syntax-token-string: #98c379;
+  --syntax-token-comment: #9398a0;
+  --syntax-token-keyword: #c678dd;
+  --syntax-token-parameter: #e06c75;
+  --syntax-token-function: #61afef;
+  --syntax-token-string-expression: #98c379;
+  --syntax-token-punctuation: #abb2bf;
+  --syntax-token-link: #56b6c2;
+  --destructive-foreground: #edaaaf;
+  --link: #61afef;
+  --input-fill: #3e4452;
+  --success-foreground: #98c379;
+  --warning-foreground: #e5c07b;
+}
+
+[data-theme="nord"] {
+  --background: #2e3440;
+  --foreground: #d8dee9;
+  --card: #3b4252;
+  --card-foreground: #e5e9f0;
+  --popover: #3b4252;
+  --popover-foreground: #e5e9f0;
+  --primary: #88c0d0;
+  --primary-foreground: #2e3440;
+  --secondary: #434c5e;
+  --secondary-foreground: #eceff4;
+  --muted: #3b4252;
+  --muted-foreground: #b6bcc7;
+  --accent: #434c5e;
+  --accent-foreground: #eceff4;
+  --destructive: #bf616a;
+  --border: #3b4252;
+  --input: #868e9f;
+  --ring: #88c0d0;
+  --success: #a3be8c;
+  --warning: #ebcb8b;
+  --info: #81a1c1;
+  --chart-1: #88c0d0;
+  --chart-2: #a3be8c;
+  --chart-3: #ebcb8b;
+  --chart-4: #b690af;
+  --chart-5: #d08770;
+  --sidebar: #2b303b;
+  --sidebar-foreground: #d8dee9;
+  --sidebar-primary: #88c0d0;
+  --sidebar-primary-foreground: #2e3440;
+  --sidebar-accent: #3b4252;
+  --sidebar-accent-foreground: #eceff4;
+  --sidebar-border: #3b4252;
+  --sidebar-ring: #88c0d0;
+  --syntax-foreground: #d8dee9;
+  --syntax-background: #272c36;
+  --syntax-token-constant: #b690af;
+  --syntax-token-string: #a3be8c;
+  --syntax-token-comment: #a7aebc;
+  --syntax-token-keyword: #81a1c1;
+  --syntax-token-parameter: #d8dee9;
+  --syntax-token-function: #88c0d0;
+  --syntax-token-string-expression: #a3be8c;
+  --syntax-token-punctuation: #eceff4;
+  --syntax-token-link: #8fbcbb;
+  --destructive-foreground: #e3bbbf;
+  --link: #88c0d0;
+  --input-fill: #4c566a;
+  --success-foreground: #a3be8c;
+  --warning-foreground: #ebcb8b;
+}
+
+:root {
+  --space-0\.5: 2px;
+  --space-1: 4px;
+  --space-1\.5: 6px;
+  --space-2: 8px;
+  --space-2\.5: 10px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --radius-sm: 3.6px;
+  --radius-md: 4.8px;
+  --radius-lg: 6px;
+  --radius-xl: 8.4px;
+  --radius-2xl: 10.8px;
+  --radius-4xl: 15.6px;
+  --radius-full: 9999px;
+  --control-xs: 24px;
+  --control-sm: 28px;
+  --control-md: 32px;
+  --control-lg: 36px;
+  --header-height: 48px;
+  --sidebar-width: 256px;
+  --kanban-column: 288px;
+  --content-home: 672px;
+  --content-thread: 768px;
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.display { font-family: var(--font-sans); font-size: 30px; line-height: 36px; font-weight: 600; letter-spacing: -0.025em; }
+
+.title { font-family: var(--font-sans); font-size: 16px; line-height: 22px; font-weight: 500; }
+
+.section-title { font-family: var(--font-sans); font-size: 14px; line-height: 20px; font-weight: 600; }
+
+.composer { font-family: var(--font-sans); font-size: 15px; line-height: 1.5; font-weight: 400; }
+
+.body { font-family: var(--font-sans); font-size: 14px; line-height: 20px; font-weight: 400; }
+
+.body-medium { font-family: var(--font-sans); font-size: 14px; line-height: 20px; font-weight: 500; }
+
+.button-sm { font-family: var(--font-sans); font-size: 12.8px; line-height: 16px; font-weight: 500; }
+
+.caption { font-family: var(--font-sans); font-size: 12px; line-height: 16px; font-weight: 400; }
+
+.caption-medium { font-family: var(--font-sans); font-size: 12px; line-height: 16px; font-weight: 500; }
+
+.overline { font-family: var(--font-sans); font-size: 12px; line-height: 16px; font-weight: 500; letter-spacing: 0.025em; }
+
+.micro { font-family: var(--font-sans); font-size: 11px; line-height: 16px; font-weight: 400; }
+
+.tiny-caps { font-family: var(--font-sans); font-size: 10px; line-height: 14px; font-weight: 400; letter-spacing: 0.025em; }
+
+.code { font-family: var(--font-mono); font-size: 14px; line-height: 20px; font-weight: 400; }
+
+.code-sm { font-family: var(--font-mono); font-size: 12px; line-height: 16px; font-weight: 400; }
+
+@font-face {
+  font-family: "Geist Variable";
+  src: url("fonts/geist-latin-wght-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "JetBrains Mono Variable";
+  src: url("fonts/jetbrains-mono-latin-wght-normal.woff2") format("woff2");
+  font-weight: 100 800;
+  font-style: normal;
+  font-display: swap;
+}
+

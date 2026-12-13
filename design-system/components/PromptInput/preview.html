@@ -1,0 +1,32 @@
+<!-- @dsCard group="Chat" height=280 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>PromptInput — preview</title></head>
+<body>
+<div id="root" class="p-4"></div>
+<script>
+  var P = window.Primepaw, L = P.Lucide, h = React.createElement;
+  function mount(el) {
+    ReactDOM.createRoot(document.getElementById('root')).render(h(P.TooltipProvider, { delayDuration: 0 }, el));
+  }
+function Composer(props) {
+    var listening = props.listening;
+    return h(P.PromptInput, { className: 'rounded-2xl bg-card shadow-sm', onSubmit: function () {} },
+      h(P.PromptInputBody, null,
+        h(P.PromptInputTextarea, {
+          placeholder: listening ? 'Listening…' : 'Ask Triage anything — it picks the workspace, agent and model',
+          className: 'min-h-14 text-[15px]',
+        })),
+      h(P.PromptInputFooter, null,
+        h(P.PromptInputTools, null, listening ? h('span', { className: 'px-2 text-xs text-muted-foreground' }, 'Listening…') : null),
+        h('div', { className: 'flex items-center gap-1' },
+          h(P.PromptInputButton, {
+            variant: listening ? 'destructive' : 'ghost', size: 'icon-sm', className: 'rounded-full',
+            'aria-label': listening ? 'Stop dictation' : 'Dictate', tooltip: listening ? 'Stop' : 'Dictate',
+          }, h(L.MicIcon, { className: 'size-4' })),
+          h(P.PromptInputSubmit, { status: props.status || 'ready', className: 'rounded-full' }))));
+  }
+  mount(h('div', { className: 'flex w-[42rem] flex-col gap-4' }, h(Composer), h(Composer, { listening: true })));
+</script>
+</body>
+</html>

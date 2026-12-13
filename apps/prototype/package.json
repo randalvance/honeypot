@@ -1,0 +1,39 @@
+{
+	"name": "@primepaw/prototype",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"dev": "vite",
+		"build": "vite build",
+		"typecheck": "tsc",
+		"test": "playwright test"
+	},
+	"nx": {
+		"targets": {
+			"test": {
+				"dependsOn": [
+					"build"
+				]
+			}
+		}
+	},
+	"dependencies": {
+		"@primepaw/ui": "workspace:*",
+		"ai": "catalog:",
+		"lucide-react": "catalog:",
+		"react": "catalog:",
+		"react-dom": "catalog:"
+	},
+	"devDependencies": {
+		"@axe-core/playwright": "4.14.1",
+		"@playwright/test": "catalog:",
+		"@tailwindcss/vite": "catalog:",
+		"@types/node": "catalog:",
+		"@types/react": "catalog:",
+		"@types/react-dom": "catalog:",
+		"@vitejs/plugin-react": "catalog:",
+		"tailwindcss": "catalog:",
+		"typescript": "catalog:",
+		"vite": "catalog:"
+	}
+}

@@ -1,0 +1,9 @@
+/*
+ * design-system/components/bundle.css: the library's Tailwind build without
+ * font files (the page's tokens.css declares Geist and JetBrains Mono from
+ * tokens.json).
+ */
+@import "../src/base.css";
+
+/* Class names used in the previews. */
+@source "../../../design-system/components/*/preview.html";
