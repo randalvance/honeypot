@@ -2,8 +2,6 @@ import { z } from "zod";
 
 export const ProjectId = z.uuid().brand<"ProjectId">();
 export type ProjectId = z.infer<typeof ProjectId>;
-export const ArtifactId = z.uuid().brand<"ArtifactId">();
-export type ArtifactId = z.infer<typeof ArtifactId>;
 export const ContextId = z.uuid().brand<"ContextId">();
 export type ContextId = z.infer<typeof ContextId>;
 
@@ -125,24 +123,6 @@ export const RepoSource = z
 		return z.NEVER;
 	});
 
-export type Artifact =
-	| {
-			readonly kind: "file";
-			readonly id: ArtifactId;
-			readonly name: string;
-			readonly mediaType: string;
-			readonly size: number;
-	  }
-	| { readonly kind: "link"; readonly id: ArtifactId; readonly url: string }
-	| {
-			readonly kind: "note";
-			readonly id: ArtifactId;
-			readonly title: string;
-			readonly body: string;
-	  };
-
-export type ArtifactKind = Artifact["kind"];
-
 export interface ContextEntry {
 	readonly id: ContextId;
 	readonly title: string;
@@ -153,7 +133,6 @@ export interface Project {
 	readonly id: ProjectId;
 	readonly name: string;
 	readonly repos: readonly [RepoRef, ...RepoRef[]];
-	readonly artifacts: readonly Artifact[];
 	readonly context: readonly ContextEntry[];
 }
 
@@ -173,24 +152,6 @@ export const NewProject = z.object({
 export type NewProject = z.infer<typeof NewProject>;
 
 export const ProjectPatch = z.object({ name: ProjectName });
-
-export const maxUploadBytes = 25 * 1024 * 1024;
-
-export const NewArtifact = z.discriminatedUnion("kind", [
-	z.object({
-		kind: z.literal("file"),
-		file: z
-			.instanceof(File)
-			.refine((file) => file.name !== "", "the file has no name"),
-	}),
-	z.object({ kind: z.literal("link"), url: z.url({ protocol: /^https?$/ }) }),
-	z.object({
-		kind: z.literal("note"),
-		title: z.string().trim().min(1).max(200),
-		body: z.string().max(100_000),
-	}),
-]);
-export type NewArtifact = z.infer<typeof NewArtifact>;
 
 export const ContextInput = z.object({
 	title: z.string().trim().min(1).max(200),

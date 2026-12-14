@@ -43,6 +43,13 @@
       "when": 1797204492980,
       "tag": "0005_local_repos",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1797256675750,
+      "tag": "0006_drop_artifacts",
+      "breakpoints": true
     }
   ]
 }

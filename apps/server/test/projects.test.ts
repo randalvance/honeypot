@@ -10,10 +10,7 @@ import { hc } from "hono/client";
 import { expect, expectTypeOf, onTestFinished, test, vi } from "vitest";
 import type { AppType } from "../src/app.ts";
 import { type ApiErrorBody, maxJsonBodyBytes } from "../src/http.ts";
-import {
-	maxUploadBytes,
-	type ProjectId,
-} from "../src/modules/projects/model.ts";
+import type { ProjectId } from "../src/modules/projects/model.ts";
 import { git, initRepo } from "./git.ts";
 import { type StubRepo, startGitHubStub } from "./github-stub.ts";
 import { errorOf, headSeq, startFresh, tempDbPath } from "./support.ts";
@@ -497,70 +494,6 @@ test.each([
 	},
 );
 
-test("an uploaded file downloads as the same bytes after a restart", async () => {
-	const dbPath = tempDbPath();
-	const first = await serve(dbPath);
-	const project = await createProject(first.api);
-	const bytes = Uint8Array.from({ length: 70_000 }, (_, i) => (i * 7) % 256);
-
-	const uploaded = await first.api.projects[":projectId"].artifacts.$post({
-		param: { projectId: project.id },
-		form: {
-			kind: "file",
-			file: new File([bytes], "build.bin", { type: "application/x-thing" }),
-		},
-	});
-	expect(uploaded.status).toBe(201);
-	await first.server.stop();
-
-	const { api } = await serve(dbPath);
-	const [artifact] = (await readProject(api, project.id)).artifacts;
-	expect(artifact).toEqual({
-		kind: "file",
-		id: expect.any(String),
-		name: "build.bin",
-		mediaType: "application/x-thing",
-		size: bytes.length,
-	});
-	const download = await api.projects[":projectId"].artifacts[
-		":artifactId"
-	].content.$get({
-		param: { projectId: project.id, artifactId: artifact?.id ?? "" },
-	});
-	expect(download.status).toBe(200);
-	expect(download.headers.get("content-disposition")).toMatch(/^attachment;/);
-	expect(download.headers.get("x-content-type-options")).toBe("nosniff");
-	expect(
-		new Uint8Array(await download.arrayBuffer()),
-		"the downloaded bytes are the uploaded bytes",
-	).toEqual(bytes);
-});
-
-test.each([
-	["one byte over the cap", maxUploadBytes + 1],
-	["far over the cap", maxUploadBytes * 2],
-])("a file %s is a 413 and stores nothing", async (_, size) => {
-	const { api } = await serve();
-	const project = await createProject(api);
-
-	const uploaded = await api.projects[":projectId"].artifacts.$post({
-		param: { projectId: project.id },
-		form: { kind: "file", file: new File([new Uint8Array(size)], "big.bin") },
-	});
-	expect(uploaded.status).toBe(413);
-	expect((await errorOf(uploaded)).code).toBe("too_large");
-	expect((await readProject(api, project.id)).artifacts).toEqual([]);
-
-	const atCap = await api.projects[":projectId"].artifacts.$post({
-		param: { projectId: project.id },
-		form: {
-			kind: "file",
-			file: new File([new Uint8Array(maxUploadBytes)], "cap.bin"),
-		},
-	});
-	expect(atCap.status, "a file exactly at the cap is accepted").toBe(201);
-});
-
 test("a JSON body over the limit is a 413 and stores nothing", async () => {
 	const { api } = await serve();
 	const project = await createProject(api);
@@ -588,19 +521,11 @@ test("a JSON body over the limit is a 413 and stores nothing", async () => {
 	]);
 });
 
-test("notes, links, and context entries read back, and a write that changes nothing logs no event", async () => {
+test("context entries read back, and a write that changes nothing logs no event", async () => {
 	const { api, server } = await serve();
 	const project = await createProject(api);
 	const param = { projectId: project.id };
 
-	await api.projects[":projectId"].artifacts.$post({
-		param,
-		form: { kind: "note", title: "Release plan", body: "Ship behind a flag." },
-	});
-	await api.projects[":projectId"].artifacts.$post({
-		param,
-		form: { kind: "link", url: "https://example.com/spec" },
-	});
 	const added = await api.projects[":projectId"].context.$post({
 		param,
 		json: { title: "Conventions", body: "Use npm." },
@@ -616,10 +541,6 @@ test("notes, links, and context entries read back, and a write that changes noth
 	expect(edited.status).toBe(200);
 
 	expect(await readProject(api, project.id)).toMatchObject({
-		artifacts: [
-			{ kind: "note", title: "Release plan", body: "Ship behind a flag." },
-			{ kind: "link", url: "https://example.com/spec" },
-		],
 		context: [{ id: entry.id, ...edit }],
 	});
 

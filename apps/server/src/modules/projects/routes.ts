@@ -1,12 +1,9 @@
 import { Hono } from "hono";
 import { z } from "zod";
-import { jsonBodyLimit, limitBody, validate } from "../../http.ts";
+import { jsonBodyLimit, validate } from "../../http.ts";
 import {
-	ArtifactId,
 	ContextId,
 	ContextInput,
-	maxUploadBytes,
-	NewArtifact,
 	NewProject,
 	ProjectId,
 	ProjectPatch,
@@ -18,21 +15,10 @@ import type { Projects } from "./store.ts";
 const ProjectParam = z.object({ projectId: ProjectId });
 /** `key` is the repo's key, URL-encoded so a path's slashes stay in one segment. */
 const RepoParam = z.object({ projectId: ProjectId, key: RepoKey });
-const ArtifactParam = z.object({
-	projectId: ProjectId,
-	artifactId: ArtifactId,
-});
 const ContextParam = z.object({ projectId: ProjectId, contextId: ContextId });
 
 const AttachRepo = z.object({ repo: RepoSource });
 const InspectQuery = z.object({ source: RepoSource });
-
-const multipartOverheadBytes = 64 * 1024;
-
-const fileBodyLimit = limitBody(
-	maxUploadBytes + multipartOverheadBytes,
-	`a file can be at most ${maxUploadBytes} bytes`,
-);
 
 export function projectsRoute(projects: Projects) {
 	return new Hono()
@@ -74,33 +60,6 @@ export function projectsRoute(projects: Projects) {
 			return c.body(null, 204);
 		})
 		.post(
-			"/:projectId/artifacts",
-			validate("param", ProjectParam),
-			fileBodyLimit,
-			validate("form", NewArtifact),
-			async (c) => {
-				const { projectId } = c.req.valid("param");
-				const artifact = await projects.addArtifact(
-					projectId,
-					c.req.valid("form"),
-				);
-				return c.json({ artifact }, 201);
-			},
-		)
-		.get(
-			"/:projectId/artifacts/:artifactId/content",
-			validate("param", ArtifactParam),
-			(c) => {
-				const { projectId, artifactId } = c.req.valid("param");
-				const file = projects.readArtifactFile(projectId, artifactId);
-				return c.body(new Uint8Array(file.bytes), 200, {
-					"content-type": file.mediaType,
-					"content-disposition": attachment(file.name),
-					"x-content-type-options": "nosniff",
-				});
-			},
-		)
-		.post(
 			"/:projectId/context",
 			validate("param", ProjectParam),
 			jsonBodyLimit,
@@ -133,9 +92,4 @@ export function repoSourcesRoute(projects: Projects) {
 		const { source } = c.req.valid("query");
 		return c.json({ inspection: await projects.inspect(source) }, 200);
 	});
-}
-
-function attachment(name: string): string {
-	const ascii = name.replace(/[^\x20-\x7e]|["\\]/g, "_");
-	return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name)}`;
 }

@@ -6,13 +6,9 @@ import { ApiError, notFound } from "../../http.ts";
 import type { GitHub } from "./github.ts";
 import type { LocalRepos } from "./local.ts";
 import {
-	type Artifact,
-	ArtifactId,
 	type ContextEntry,
 	ContextId,
 	type ContextInput,
-	maxUploadBytes,
-	type NewArtifact,
 	type NewProject,
 	type Project,
 	ProjectId,
@@ -25,19 +21,7 @@ import {
 	repoRef,
 	sameRepoKey,
 } from "./model.ts";
-import {
-	artifactBytes,
-	artifacts,
-	contextEntries,
-	projectRepos,
-	projects,
-} from "./schema.ts";
-
-export interface ArtifactFile {
-	readonly name: string;
-	readonly mediaType: string;
-	readonly bytes: Buffer;
-}
+import { contextEntries, projectRepos, projects } from "./schema.ts";
 
 /** Every method that misses a project throws `not_found`. */
 export interface Projects {
@@ -51,8 +35,6 @@ export interface Projects {
 	detachRepo(id: ProjectId, key: RepoKey): void;
 	/** Resolves the source as create and attach do, and throws as they do, but writes nothing. */
 	inspect(source: RepoSource): Promise<RepoInspection>;
-	addArtifact(id: ProjectId, input: NewArtifact): Promise<Artifact>;
-	readArtifactFile(id: ProjectId, artifactId: ArtifactId): ArtifactFile;
 	addContext(id: ProjectId, input: ContextInput): ContextEntry;
 	editContext(
 		id: ProjectId,
@@ -103,13 +85,6 @@ export function createProjects(deps: {
 		return {
 			...row,
 			repos: nonEmpty(reposByProject(db.read, id).get(id)),
-			artifacts: db.read
-				.select()
-				.from(artifacts)
-				.where(eq(artifacts.projectId, id))
-				.orderBy(asc(rowid))
-				.all()
-				.map(toArtifact),
 			context: db.read
 				.select({
 					id: contextEntries.id,
@@ -249,77 +224,6 @@ export function createProjects(deps: {
 			}
 		},
 
-		async addArtifact(id, input) {
-			requireProject(db.read, id);
-			const artifactId = ArtifactId.parse(randomUUID());
-			const bytes =
-				input.kind === "file"
-					? Buffer.from(await input.file.arrayBuffer())
-					: undefined;
-			if (bytes && bytes.length > maxUploadBytes) {
-				throw new ApiError({
-					code: "too_large",
-					message: `a file can be at most ${maxUploadBytes} bytes`,
-				});
-			}
-			const row: typeof artifacts.$inferInsert = (() => {
-				switch (input.kind) {
-					case "file":
-						return {
-							id: artifactId,
-							projectId: id,
-							kind: "file",
-							fileName: input.file.name,
-							mediaType: input.file.type || "application/octet-stream",
-							size: bytes?.length ?? 0,
-						};
-					case "link":
-						return {
-							id: artifactId,
-							projectId: id,
-							kind: "link",
-							url: input.url,
-						};
-					case "note":
-						return {
-							id: artifactId,
-							projectId: id,
-							kind: "note",
-							title: input.title,
-							body: input.body,
-						};
-				}
-			})();
-			return db.commit((tx) => {
-				const stored = tx.insert(artifacts).values(row).returning().get();
-				if (bytes) tx.insert(artifactBytes).values({ artifactId, bytes }).run();
-				return { value: toArtifact(stored), events: changed(id) };
-			});
-		},
-
-		readArtifactFile(id, artifactId) {
-			const row = db.read
-				.select({
-					name: artifacts.fileName,
-					mediaType: artifacts.mediaType,
-					bytes: artifactBytes.bytes,
-				})
-				.from(artifacts)
-				.innerJoin(artifactBytes, eq(artifactBytes.artifactId, artifacts.id))
-				.where(
-					and(
-						eq(artifacts.id, artifactId),
-						eq(artifacts.projectId, id),
-						eq(artifacts.kind, "file"),
-					),
-				)
-				.get();
-			if (!row?.name || !row.mediaType) {
-				throw new ApiError(notFound("file artifact").error);
-			}
-			return { name: row.name, mediaType: row.mediaType, bytes: row.bytes };
-		},
-
 		addContext(id, input) {
 			return db.commit((tx) => {
 				requireProject(tx, id);
@@ -389,22 +293,4 @@ function nonEmpty(repos: RepoRef[] | undefined): [RepoRef, ...RepoRef[]] {
 	const [first, ...rest] = repos ?? [];
 	if (!first) throw new Error("expected at least one repo");
 	return [first, ...rest];
-}
-
-function toArtifact(row: typeof artifacts.$inferSelect): Artifact {
-	const { id, kind, fileName, mediaType, size, url, title, body } = row;
-	switch (kind) {
-		case "file":
-			if (fileName !== null && mediaType !== null && size !== null) {
-				return { kind, id, name: fileName, mediaType, size };
-			}
-			break;
-		case "link":
-			if (url !== null) return { kind, id, url };
-			break;
-		case "note":
-			if (title !== null && body !== null) return { kind, id, title, body };
-			break;
-	}
-	throw new Error(`artifact ${id} breaks the ${kind} column check`);
 }
