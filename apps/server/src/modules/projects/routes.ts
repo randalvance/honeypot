@@ -10,25 +10,22 @@ import {
 	NewProject,
 	ProjectId,
 	ProjectPatch,
-	RepoName,
+	RepoKey,
+	RepoSource,
 } from "./model.ts";
 import type { Projects } from "./store.ts";
 
 const ProjectParam = z.object({ projectId: ProjectId });
-const RepoParam = z
-	.object({ projectId: z.string(), owner: z.string(), name: z.string() })
-	.transform(({ projectId, owner, name }) => ({
-		projectId,
-		repo: `${owner}/${name}`,
-	}))
-	.pipe(z.object({ projectId: ProjectId, repo: RepoName }));
+/** `key` is the repo's key, URL-encoded so a path's slashes stay in one segment. */
+const RepoParam = z.object({ projectId: ProjectId, key: RepoKey });
 const ArtifactParam = z.object({
 	projectId: ProjectId,
 	artifactId: ArtifactId,
 });
 const ContextParam = z.object({ projectId: ProjectId, contextId: ContextId });
 
-const AttachRepo = z.object({ repo: RepoName });
+const AttachRepo = z.object({ repo: RepoSource });
+const InspectQuery = z.object({ source: RepoSource });
 
 const multipartOverheadBytes = 64 * 1024;
 
@@ -71,15 +68,11 @@ export function projectsRoute(projects: Projects) {
 				);
 			},
 		)
-		.delete(
-			"/:projectId/repos/:owner/:name",
-			validate("param", RepoParam),
-			(c) => {
-				const { projectId, repo } = c.req.valid("param");
-				projects.detachRepo(projectId, repo);
-				return c.body(null, 204);
-			},
-		)
+		.delete("/:projectId/repos/:key", validate("param", RepoParam), (c) => {
+			const { projectId, key } = c.req.valid("param");
+			projects.detachRepo(projectId, key);
+			return c.body(null, 204);
+		})
 		.post(
 			"/:projectId/artifacts",
 			validate("param", ProjectParam),
@@ -133,6 +126,13 @@ export function projectsRoute(projects: Projects) {
 				return c.json({ entry }, 200);
 			},
 		);
+}
+
+export function repoSourcesRoute(projects: Projects) {
+	return new Hono().get("/", validate("query", InspectQuery), async (c) => {
+		const { source } = c.req.valid("query");
+		return c.json({ inspection: await projects.inspect(source) }, 200);
+	});
 }
 
 function attachment(name: string): string {

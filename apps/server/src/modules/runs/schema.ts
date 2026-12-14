@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import { check, index, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import type { MinionId } from "../agents/model.ts";
-import type { ProjectId } from "../projects/model.ts";
+import type { ProjectId, RepoKey, RepoRef } from "../projects/model.ts";
 import { projects } from "../projects/schema.ts";
 import type { RunId, RunState } from "./model.ts";
 
@@ -14,8 +14,8 @@ export const runs = sqliteTable(
 			.$type<ProjectId>()
 			.notNull()
 			.references(() => projects.id),
-		repoOwner: text("repo_owner").notNull(),
-		repoName: text("repo_name").notNull(),
+		repoKind: text("repo_kind").$type<RepoRef["kind"]>().notNull(),
+		repoKey: text("repo_key").$type<RepoKey>().notNull(),
 		repoDefaultBranch: text("repo_default_branch").notNull(),
 		minionId: text("minion_id").$type<MinionId>().notNull(),
 		minionName: text("minion_name").notNull(),
@@ -33,6 +33,10 @@ export const runs = sqliteTable(
 			sql`(state = 'running' and ended_at is null and head is null and reason is null and message is null)
 			or (state = 'succeeded' and ended_at is not null and head is not null and reason is null and message is null)
 			or (state = 'failed' and ended_at is not null and head is null and reason is not null and message is not null)`,
+		),
+		check(
+			"run_repo_kind_key",
+			sql`(repo_kind = 'github' and substr(repo_key, 1, 1) <> '/') or (repo_kind = 'local' and substr(repo_key, 1, 1) = '/')`,
 		),
 		index("runs_running").on(t.state).where(sql`state = 'running'`),
 	],

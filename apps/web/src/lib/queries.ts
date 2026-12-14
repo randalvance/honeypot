@@ -17,6 +17,7 @@ import { subscribeServerEvents } from "@/lib/server-events";
 export const projectKeys = {
 	list: ["projects", "list"] as const,
 	detail: (id: ProjectId) => ["projects", "detail", id] as const,
+	repoSources: ["repo-sources"] as const,
 };
 
 export const agentKeys = {
@@ -45,6 +46,17 @@ export const projectQueries = {
 						}),
 					)
 				).project,
+		}),
+};
+
+export const repoSourceQueries = {
+	inspect: (source: string) =>
+		queryOptions({
+			queryKey: [...projectKeys.repoSources, source],
+			queryFn: async () =>
+				(await unwrap(client.api["repo-sources"].$get({ query: { source } })))
+					.inspection,
+			retry: false,
 		}),
 };
 
@@ -91,6 +103,7 @@ export const staleAfter: {
 	"project.changed": (event) => [
 		projectKeys.list,
 		projectKeys.detail(event.projectId),
+		projectKeys.repoSources,
 	],
 	"companion.changed": () => [agentKeys.companion],
 	"minion.changed": (event) => [

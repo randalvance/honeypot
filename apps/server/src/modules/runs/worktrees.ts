@@ -1,9 +1,10 @@
-import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import { devNull } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { git, gitConfig } from "../../git.ts";
 import type { MinionSummary } from "../agents/model.ts";
-import type { RepoRef } from "../projects/model.ts";
+import { type RepoRef, repoKey } from "../projects/model.ts";
 import { type RunId, runBranch } from "./model.ts";
 
 export interface Worktree {
@@ -28,7 +29,8 @@ export interface Worktrees {
 	locate(runId: RunId): { readonly path: string; readonly branch: string };
 	/**
 	 * Fetches the repo's default branch into Honeypot's bare clone, then adds the run's worktree on a new branch cut from it.
-	 * Opens on one repo run one at a time, and a failed open does not block the next.
+	 * A GitHub repo fetches from GitHub and a local repo from its folder, so a run starts from the last commit and
+	 * never sees uncommitted changes. Opens on one repo run one at a time, and a failed open does not block the next.
 	 */
 	open(
 		runId: RunId,
@@ -63,6 +65,27 @@ export function createWorktrees(deps: {
 		});
 		return result;
 	};
+	const origin = (repo: RepoRef) => {
+		switch (repo.kind) {
+			case "github":
+				return {
+					bare: join(
+						dir,
+						"repos",
+						repo.owner.toLowerCase(),
+						`${repo.name.toLowerCase()}.git`,
+					),
+					url: new URL(`${repo.owner}/${repo.name}.git`, serverRoot).href,
+				};
+			case "local": {
+				const hash = createHash("sha256").update(repo.path).digest("hex");
+				return {
+					bare: join(dir, "repos", "local", `${hash.slice(0, 16)}.git`),
+					url: repo.path,
+				};
+			}
+		}
+	};
 	const locate = (runId: RunId) => ({
 		path: join(dir, "worktrees", `run-${runId}`),
 		branch: runBranch(runId),
@@ -74,14 +97,8 @@ export function createWorktrees(deps: {
 		async open(runId, repo, minion, signal) {
 			const { path, branch } = locate(runId);
 			const scratch = join(dir, "scratch", `run-${runId}`);
-			const bare = join(
-				dir,
-				"repos",
-				repo.owner.toLowerCase(),
-				`${repo.name.toLowerCase()}.git`,
-			);
+			const { bare, url } = origin(repo);
 			const base = `refs/remotes/origin/${repo.defaultBranch}`;
-			const url = new URL(`${repo.owner}/${repo.name}.git`, serverRoot).href;
 			try {
 				await oneAtATime(bare, async () => {
 					await mkdir(dirname(bare), { recursive: true });
@@ -127,7 +144,7 @@ export function createWorktrees(deps: {
 				await mkdir(scratch, { recursive: true });
 			} catch (error) {
 				throw new Error(
-					`could not open a worktree of ${repo.owner}/${repo.name}: ${error instanceof Error ? error.message : String(error)}`,
+					`could not open a worktree of ${repoKey(repo)}: ${error instanceof Error ? error.message : String(error)}`,
 				);
 			}
 			const env = identity(minion);
@@ -176,80 +193,4 @@ function identity(minion: MinionSummary): Record<string, string> {
 		GIT_COMMITTER_EMAIL: email,
 		...gitConfig({ "commit.gpgsign": "false", "core.hooksPath": devNull }),
 	};
-}
-
-/**
- * `GIT_CONFIG_COUNT`-indexed variables, the one way env can carry config without a file.
- * Pairs the server inherited (an operator's URL-scoped http.extraHeader, say) come first,
- * so `pairs` wins where both name one key: in git, the later value does.
- */
-function gitConfig(
-	pairs: Readonly<Record<string, string>>,
-): Record<string, string> {
-	const entries = [...inheritedConfig(), ...Object.entries(pairs)];
-	return {
-		GIT_CONFIG_COUNT: String(entries.length),
-		...Object.fromEntries(
-			entries.flatMap(([key, value], index) => [
-				[`GIT_CONFIG_KEY_${index}`, key],
-				[`GIT_CONFIG_VALUE_${index}`, value],
-			]),
-		),
-	};
-}
-
-function inheritedConfig(): [string, string][] {
-	const count = Number(process.env.GIT_CONFIG_COUNT ?? "0");
-	const pairs: [string, string][] = [];
-	for (let index = 0; index < (Number.isFinite(count) ? count : 0); index++) {
-		const key = process.env[`GIT_CONFIG_KEY_${index}`];
-		const value = process.env[`GIT_CONFIG_VALUE_${index}`];
-		if (key !== undefined && value !== undefined) pairs.push([key, value]);
-	}
-	return pairs;
-}
-
-const pointsGitElsewhere = new Set([
-	"GIT_DIR",
-	"GIT_WORK_TREE",
-	"GIT_INDEX_FILE",
-	"GIT_OBJECT_DIRECTORY",
-	"GIT_COMMON_DIR",
-	"GIT_ALTERNATE_OBJECT_DIRECTORIES",
-	"GIT_NAMESPACE",
-]);
-
-function git(
-	cwd: string,
-	args: readonly string[],
-	options: {
-		readonly signal?: AbortSignal;
-		readonly env?: Readonly<Record<string, string>>;
-		readonly config?: Readonly<Record<string, string>>;
-	} = {},
-): Promise<string> {
-	const env = {
-		...Object.fromEntries(
-			Object.entries(process.env).filter(
-				([key]) => !pointsGitElsewhere.has(key),
-			),
-		),
-		GIT_TERMINAL_PROMPT: "0",
-		GIT_CONFIG_NOSYSTEM: "1",
-		// No hooks on the runtime's own git. The developer's global hooksPath must not run here.
-		...gitConfig({ "core.hooksPath": devNull, ...options.config }),
-		...options.env,
-	};
-	return new Promise((resolve, reject) => {
-		execFile(
-			"git",
-			args,
-			{ cwd, env, signal: options.signal },
-			(error, stdout, stderr) => {
-				if (error === null) return resolve(stdout.trim());
-				const detail = stderr.trim().split("\n")[0] || error.message;
-				reject(new Error(`git ${args[0]}: ${detail}`));
-			},
-		);
-	});
 }

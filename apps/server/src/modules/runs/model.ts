@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { MinionId, type MinionSummary } from "../agents/model.ts";
-import { ProjectId, RepoName, type RepoRef } from "../projects/model.ts";
+import { ProjectId, RepoKey, type RepoRef } from "../projects/model.ts";
 
 export const RunId = z.uuid().brand<"RunId">();
 export type RunId = z.infer<typeof RunId>;
@@ -48,7 +48,7 @@ export interface Run {
 export const NewRun = z.strictObject({
 	projectId: ProjectId,
 	minionId: MinionId,
-	repo: RepoName,
+	repo: RepoKey,
 	brief: z.string().trim().min(1).max(100_000),
 });
 export type NewRun = z.infer<typeof NewRun>;

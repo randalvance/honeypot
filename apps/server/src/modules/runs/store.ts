@@ -4,6 +4,7 @@ import type { Database, Reader } from "../../db.ts";
 import type { ServerEvent } from "../../events.ts";
 import { ApiError, notFound } from "../../http.ts";
 import type { Agents } from "../agents/store.ts";
+import { repoKey, repoRef, sameRepoKey } from "../projects/model.ts";
 import type { Projects } from "../projects/store.ts";
 import {
 	type NewRun,
@@ -19,7 +20,7 @@ import { createWorktrees, type Worktree, type Worktrees } from "./worktrees.ts";
 
 export interface Runs {
 	/**
-	 * Checks the project, that the project has the repo (ignoring case), and the minion, and throws `not_found` for a missing one.
+	 * Checks the project, that the project has the repo by its key, and the minion, and throws `not_found` for a missing one.
 	 * Commits the run as `running`, starts the minion in the background, and returns at once.
 	 */
 	start(input: NewRun): Run;
@@ -121,9 +122,8 @@ export function createRuns(deps: {
 		start(input) {
 			if (closing !== undefined) throw new Error("the runs store is closed");
 			const project = projects.get(input.projectId);
-			const repo = project.repos.find(
-				(r) =>
-					`${r.owner}/${r.name}`.toLowerCase() === input.repo.toLowerCase(),
+			const repo = project.repos.find((r) =>
+				sameRepoKey(repoKey(r), input.repo),
 			);
 			if (!repo) {
 				throw new ApiError({
@@ -138,8 +138,8 @@ export function createRuns(deps: {
 					.values({
 						id,
 						projectId: project.id,
-						repoOwner: repo.owner,
-						repoName: repo.name,
+						repoKind: repo.kind,
+						repoKey: repoKey(repo),
 						repoDefaultBranch: repo.defaultBranch,
 						minionId: minion.id,
 						minionName: minion.name,
@@ -242,11 +242,7 @@ function toRun(row: typeof runs.$inferSelect, worktrees: Worktrees): Run {
 	return {
 		id: row.id,
 		projectId: row.projectId,
-		repo: {
-			owner: row.repoOwner,
-			name: row.repoName,
-			defaultBranch: row.repoDefaultBranch,
-		},
+		repo: repoRef(row.repoKind, row.repoKey, row.repoDefaultBranch),
 		minion: { id: row.minionId, name: row.minionName },
 		brief: row.brief,
 		branch: runBranch(row.id),

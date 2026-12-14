@@ -27,6 +27,7 @@ export type ApiErrorBody = {
 					| "not_found"
 					| "conflict"
 					| "too_large"
+					| "folder_unavailable"
 					| "github_unavailable"
 					| "internal";
 				readonly message: string;
@@ -40,6 +41,7 @@ export const errorStatus = {
 	conflict: 409,
 	too_large: 413,
 	repo_unavailable: 422,
+	folder_unavailable: 422,
 	internal: 500,
 	github_unavailable: 502,
 } as const satisfies Record<ApiErrorCode, number>;

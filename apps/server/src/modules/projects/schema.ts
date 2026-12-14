@@ -12,6 +12,8 @@ import type {
 	ArtifactKind,
 	ContextId,
 	ProjectId,
+	RepoKey,
+	RepoRef,
 } from "./model.ts";
 
 export const projects = sqliteTable("projects", {
@@ -26,11 +28,17 @@ export const projectRepos = sqliteTable(
 			.$type<ProjectId>()
 			.notNull()
 			.references(() => projects.id),
-		owner: text("owner").notNull(),
-		name: text("name").notNull(),
+		kind: text("kind").$type<RepoRef["kind"]>().notNull(),
+		key: text("key").$type<RepoKey>().notNull(),
 		defaultBranch: text("default_branch").notNull(),
 	},
-	(t) => [primaryKey({ columns: [t.projectId, t.owner, t.name] })],
+	(t) => [
+		primaryKey({ columns: [t.projectId, t.key] }),
+		check(
+			"project_repo_kind_key",
+			sql`(kind = 'github' and substr(key, 1, 1) <> '/') or (kind = 'local' and substr(key, 1, 1) = '/')`,
+		),
+	],
 );
 
 export const artifacts = sqliteTable(

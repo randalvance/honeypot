@@ -10,6 +10,7 @@ import { type Database, openDatabase } from "./db.ts";
 import { createSkillsLibrary } from "./modules/agents/skills.ts";
 import { createAgents } from "./modules/agents/store.ts";
 import { createGitHub, type GitHubConfig } from "./modules/projects/github.ts";
+import { createLocalRepos } from "./modules/projects/local.ts";
 import { createProjects } from "./modules/projects/store.ts";
 import type { RuntimeConfig } from "./modules/runs/runtime.ts";
 import { createRuns } from "./modules/runs/store.ts";
@@ -40,7 +41,11 @@ export async function start(config: Config): Promise<RunningServer> {
 	mkdirSync(config.workspaceDir, { recursive: true });
 	const broadcast = createBroadcast();
 	const db = openDatabase(config.dbPath, broadcast);
-	const projects = createProjects({ db, github: createGitHub(config.github) });
+	const projects = createProjects({
+		db,
+		github: createGitHub(config.github),
+		local: createLocalRepos(),
+	});
 	const library = createSkillsLibrary(config.skillsDir);
 	const agents = createAgents({ db, library });
 	const runs = createRuns({
