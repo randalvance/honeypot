@@ -55,6 +55,10 @@ test("a project with two repos, artifacts, and context survives a server restart
 	await dialog.getByLabel("Project name").fill("Checkout");
 	await dialog.getByLabel("Project name").press("Enter");
 	await expect(page).toHaveURL(/\/projects\/[0-9a-f-]{36}$/);
+	await expect(
+		dialog,
+		"the URL changes before the page does, and the closing dialog has a field with the same label",
+	).toBeHidden();
 
 	const attachField = page.getByLabel("GitHub repo or folder path");
 	const attach = page.getByRole("button", { name: "Attach repo" });
@@ -194,6 +198,7 @@ test("a project made from a folder on the server's disk shows its path and uncom
 		.getByRole("link", { name: "Ledger Service" })
 		.click();
 	await expect(page).toHaveURL(projectPath);
+	await expect(newProjectDialog(page)).toBeHidden();
 
 	await page.getByLabel("GitHub repo or folder path").fill("acme/api");
 	await expect(
