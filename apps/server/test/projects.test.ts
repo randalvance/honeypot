@@ -450,6 +450,21 @@ test("inspecting a folder names its repo, counts its uncommitted changes, names 
 	]);
 });
 
+test("inspecting a folder counts its changes when git status prints more than a megabyte", async () => {
+	const { api } = await serve();
+	const top = tempFolder("generated");
+	await initRepo(top, "main");
+	const files = 4500;
+	for (let index = 0; index < files; index++) {
+		writeFileSync(join(top, `${String(index).padStart(240, "0")}.txt`), "");
+	}
+
+	expect(await inspected(api, top)).toMatchObject({
+		kind: "local",
+		uncommitted: files,
+	});
+});
+
 test("inspecting a folder outside any Git repo is folder_unavailable", async () => {
 	const { api } = await serve();
 	const folder = tempFolder("plain");

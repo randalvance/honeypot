@@ -68,7 +68,8 @@ export function git(
 		execFile(
 			"git",
 			args,
-			{ cwd, env, signal: options.signal },
+			// `git status` in a folder full of new files can print more than execFile's 1 MiB default.
+			{ cwd, env, signal: options.signal, maxBuffer: Number.POSITIVE_INFINITY },
 			(error, stdout, stderr) => {
 				if (error === null) return resolve(stdout.trim());
 				const detail = stderr.trim().split("\n")[0] || error.message;
