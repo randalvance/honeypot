@@ -22,7 +22,7 @@ import {
 	XIcon,
 } from "lucide-react";
 import { useEffect, useState } from "react";
-
+import { AddWorkspaceDialog } from "@/components/add-workspace/add-workspace-dialog";
 import { CapabilitySections } from "@/components/manage/capabilities";
 import { ConfirmDelete } from "@/components/manage/confirm-delete";
 import {
@@ -31,7 +31,6 @@ import {
 } from "@/components/manage/manager-layout";
 import { useStore } from "@/data/store";
 import type { TrackerKind, Workspace } from "@/data/types";
-import { uid } from "@/lib/id";
 import { navigate } from "@/lib/router";
 
 const trackers: Record<
@@ -66,31 +65,17 @@ const trackers: Record<
 export function WorkspacesPage({ id }: { id?: string }) {
 	const { workspaces } = useStore();
 	const selected = workspaces.items.find((w) => w.id === id);
+	const adding = id === "new";
 
 	useEffect(() => {
-		if (!selected && workspaces.items[0])
+		if (!selected && !adding && workspaces.items[0])
 			navigate(
 				{ name: "workspaces", id: workspaces.items[0].id },
 				{ replace: true },
 			);
-	}, [selected, workspaces.items]);
+	}, [selected, adding, workspaces.items]);
 
-	const create = () => {
-		const ws: Workspace = {
-			id: `ws-${uid()}`,
-			name: "New workspace",
-			icon: "folder",
-			color: "#64748b",
-			folders: [],
-			instructions: "",
-			tracker: null,
-			skillIds: [],
-			mcpServerIds: [],
-			memory: [],
-		};
-		workspaces.add(ws);
-		navigate({ name: "workspaces", id: ws.id });
-	};
+	const close = () => navigate({ name: "workspaces" }, { replace: true });
 
 	return (
 		<ManagerLayout
@@ -99,7 +84,7 @@ export function WorkspacesPage({ id }: { id?: string }) {
 			items={workspaces.items}
 			selectedId={selected?.id}
 			onSelect={(wid) => navigate({ name: "workspaces", id: wid })}
-			onCreate={create}
+			onCreate={() => navigate({ name: "workspaces", id: "new" })}
 			createLabel="New workspace"
 			renderItem={(w) => (
 				<>
@@ -112,6 +97,7 @@ export function WorkspacesPage({ id }: { id?: string }) {
 			)}
 		>
 			{selected && <WorkspaceEditor key={selected.id} workspace={selected} />}
+			{adding && <AddWorkspaceDialog onClose={close} />}
 		</ManagerLayout>
 	);
 }

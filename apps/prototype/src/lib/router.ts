@@ -10,6 +10,7 @@ import { type InboxTab, inboxTabs } from "@/data/types";
  *   #/factories[/:id[/:cardId]]     factory board, optionally pointing at a card
  *   #/settings                      settings → general (appearance)
  *   #/settings/workspaces[/:id]     workspace manager
+ *   #/settings/workspaces/new       new workspace dialog
  *   #/settings/agents[/:id]         agent manager
  *   #/settings/skills[/:id]         skill manager
  *   #/settings/mcp[/:id]            MCP server manager
