@@ -85,7 +85,7 @@ export const internalError: ApiErrorBody = {
 	error: { code: "internal", message: "internal error" },
 };
 
-export function limitBody(maxSize: number, message: string) {
+function limitBody(maxSize: number, message: string) {
 	const tooLarge = (c: Context) =>
 		c.json(
 			{ error: { code: "too_large", message } } satisfies ApiErrorBody,

@@ -24,7 +24,7 @@ function newProjectDialog(page: Page) {
 	return page.getByRole("dialog", { name: "New project" });
 }
 
-test("a project with two repos, artifacts, and context survives a server restart", async ({
+test("a project with two repos and context survives a server restart", async ({
 	page,
 	honeypot,
 }) => {
@@ -80,16 +80,6 @@ test("a project with two repos, artifacts, and context survives a server restart
 	await attach.click();
 	await expect(attachField, "the field clears after attaching").toHaveValue("");
 
-	await page.getByLabel("Note title").fill("Release plan");
-	await page.getByLabel("Note body").fill("Ship behind a flag.");
-	await page.getByRole("button", { name: "Add note" }).click();
-	await page.getByLabel("Link URL").fill("https://example.com/spec");
-	await page.getByRole("button", { name: "Add link" }).click();
-	await page.getByLabel("Upload file").setInputFiles({
-		name: "notes.txt",
-		mimeType: "text/plain",
-		buffer: Buffer.from("hello honeypot"),
-	});
 	await page.getByLabel("Context title").fill("Conventions");
 	await page.getByLabel("Context body").fill("Use npm.");
 	await page.getByRole("button", { name: "Add context" }).click();
@@ -100,9 +90,6 @@ test("a project with two repos, artifacts, and context survives a server restart
 	await page.getByRole("button", { name: "Save" }).click();
 
 	const repos = page.getByRole("list", { name: "Repos" }).getByRole("listitem");
-	const artifacts = page
-		.getByRole("list", { name: "Artifacts" })
-		.getByRole("listitem");
 	const context = page
 		.getByRole("list", { name: "Context" })
 		.getByRole("listitem");
@@ -111,11 +98,6 @@ test("a project with two repos, artifacts, and context survives a server restart
 			"Checkout",
 		);
 		await expect(repos).toHaveText([/acme\/api.*main/, /acme\/web.*trunk/]);
-		await expect(artifacts).toHaveText([
-			/Release plan.*Ship behind a flag\./,
-			/example\.com\/spec/,
-			/notes\.txt/,
-		]);
 		await expect(context).toHaveText([/Conventions.*Use pnpm\./]);
 	};
 	await expectProject();
@@ -131,13 +113,6 @@ test("a project with two repos, artifacts, and context survives a server restart
 	await expect(streamStatus).toHaveText("Live");
 
 	await expectProject();
-	const href = await page
-		.getByRole("link", { name: "notes.txt" })
-		.getAttribute("href");
-	const download = await page.request.get(href ?? "");
-	expect(await download.text(), "the uploaded bytes survived").toBe(
-		"hello honeypot",
-	);
 	await page
 		.getByRole("navigation", { name: "Sections" })
 		.getByRole("link", { name: "Projects" })

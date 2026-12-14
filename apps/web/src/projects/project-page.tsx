@@ -1,5 +1,4 @@
 import type {
-	Artifact,
 	ContextEntry,
 	Project,
 	ProjectId,
@@ -27,7 +26,6 @@ export function ProjectPage() {
 }
 
 function ProjectView({ project }: { project: Project }) {
-	const param = { projectId: project.id };
 	return (
 		<div className="flex max-w-2xl flex-col gap-8">
 			<h1 className="font-heading text-2xl font-semibold">{project.name}</h1>
@@ -39,30 +37,6 @@ function ProjectView({ project }: { project: Project }) {
 					))}
 				</ul>
 				<AttachRepoForm projectId={project.id} />
-			</Section>
-			<Section title="Artifacts">
-				<ul aria-label="Artifacts" className="flex flex-col gap-2">
-					{project.artifacts.map((artifact) => (
-						<li key={artifact.id} className="rounded-lg border p-3">
-							<ArtifactView projectId={project.id} artifact={artifact} />
-						</li>
-					))}
-				</ul>
-				<NoteForm projectId={project.id} />
-				<SingleFieldForm
-					label="Link URL"
-					placeholder="https://"
-					action="Add link"
-					submit={(url) =>
-						unwrap(
-							projectApi.artifacts.$post({
-								param,
-								form: { kind: "link", url },
-							}),
-						)
-					}
-				/>
-				<UploadForm projectId={project.id} />
 			</Section>
 			<Section title="Context">
 				<ul aria-label="Context" className="flex flex-col gap-2">
@@ -168,132 +142,6 @@ function AttachRepoForm({ projectId }: { projectId: ProjectId }) {
 			</div>
 			<FormError error={attach.error} />
 		</form>
-	);
-}
-
-function ArtifactView({
-	projectId,
-	artifact,
-}: {
-	projectId: ProjectId;
-	artifact: Artifact;
-}) {
-	switch (artifact.kind) {
-		case "note":
-			return (
-				<div>
-					<p className="font-medium">{artifact.title}</p>
-					<p className="whitespace-pre-wrap text-sm">{artifact.body}</p>
-				</div>
-			);
-		case "link":
-			return (
-				<a
-					href={artifact.url}
-					target="_blank"
-					rel="noreferrer"
-					className="hover:underline"
-				>
-					{artifact.url}
-				</a>
-			);
-		case "file":
-			return (
-				<div className="flex items-center gap-3">
-					<a
-						href={projectApi.artifacts[":artifactId"].content.$path({
-							param: { projectId, artifactId: artifact.id },
-						})}
-						download={artifact.name}
-						className="hover:underline"
-					>
-						{artifact.name}
-					</a>
-					<span className="text-sm text-muted-foreground">
-						{formatSize(artifact.size)}
-					</span>
-				</div>
-			);
-	}
-}
-
-function formatSize(bytes: number): string {
-	if (bytes < 1024) return `${bytes} B`;
-	if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`;
-	return `${(bytes / 1024 / 1024).toFixed(1)} MiB`;
-}
-
-function NoteForm({ projectId }: { projectId: ProjectId }) {
-	const [title, setTitle] = useState("");
-	const [body, setBody] = useState("");
-	const add = useMutation({
-		mutationFn: () =>
-			unwrap(
-				projectApi.artifacts.$post({
-					param: { projectId },
-					form: { kind: "note", title, body },
-				}),
-			),
-		onSuccess: () => {
-			setTitle("");
-			setBody("");
-		},
-	});
-	return (
-		<form
-			onSubmit={onSubmit(() => add.mutate())}
-			className="flex flex-col gap-2"
-		>
-			<Field id="note-title" label="Note title">
-				<Input
-					id="note-title"
-					value={title}
-					onChange={(e) => setTitle(e.target.value)}
-				/>
-			</Field>
-			<Field id="note-body" label="Note body">
-				<Textarea
-					id="note-body"
-					value={body}
-					onChange={(e) => setBody(e.target.value)}
-				/>
-			</Field>
-			<div>
-				<Button type="submit" disabled={add.isPending}>
-					Add note
-				</Button>
-			</div>
-			<FormError error={add.error} />
-		</form>
-	);
-}
-
-function UploadForm({ projectId }: { projectId: ProjectId }) {
-	const upload = useMutation({
-		mutationFn: (file: File) =>
-			unwrap(
-				projectApi.artifacts.$post({
-					param: { projectId },
-					form: { kind: "file", file },
-				}),
-			),
-	});
-	return (
-		<div className="flex flex-col gap-2">
-			<Field id="upload-file" label="Upload file">
-				<Input
-					id="upload-file"
-					type="file"
-					disabled={upload.isPending}
-					onChange={(e) => {
-						const file = e.target.files?.[0];
-						if (file) upload.mutate(file);
-						e.target.value = "";
-					}}
-				/>
-			</Field>
-			<FormError error={upload.error} />
-		</div>
 	);
 }
 
@@ -405,11 +253,10 @@ function ContextForm(props: {
 function SingleFieldForm(props: {
 	label: string;
 	action: string;
-	placeholder?: string;
 	initial?: string;
 	submit: (value: string) => Promise<unknown>;
 }) {
-	const { label, action, placeholder, initial = "", submit } = props;
+	const { label, action, initial = "", submit } = props;
 	const [value, setValue] = useState(initial);
 	const run = useMutation({
 		mutationFn: () => submit(value),
@@ -427,7 +274,6 @@ function SingleFieldForm(props: {
 				<div className="flex gap-2">
 					<Input
 						id={id}
-						placeholder={placeholder}
 						value={value}
 						onChange={(e) => setValue(e.target.value)}
 					/>

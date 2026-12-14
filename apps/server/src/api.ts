@@ -19,8 +19,6 @@ export type {
 	SkillRef,
 } from "./modules/agents/model.ts";
 export type {
-	Artifact,
-	ArtifactId,
 	ContextEntry,
 	ContextId,
 	GitHubRepoRef,
