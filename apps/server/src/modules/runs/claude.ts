@@ -39,7 +39,7 @@ const disallowedTools = [
 	"WebSearch",
 ];
 
-export function extractSdkParts(message: SDKMessage): TranscriptPart[] {
+function extractSdkParts(message: SDKMessage): TranscriptPart[] {
 	const parts: TranscriptPart[] = [];
 	if (message.type === "assistant") {
 		const content: unknown = message.message?.content;
@@ -97,7 +97,7 @@ export function extractSdkParts(message: SDKMessage): TranscriptPart[] {
 	return parts;
 }
 
-export function extractSdkSessionId(message: SDKMessage): string | undefined {
+function extractSdkSessionId(message: SDKMessage): string | undefined {
 	if (
 		"session_id" in message &&
 		typeof message.session_id === "string" &&

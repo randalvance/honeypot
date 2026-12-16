@@ -117,16 +117,25 @@ export function createRuns(deps: {
 				onPart: (part) => {
 					if (signal.aborted) return;
 					db.commit((tx) => {
-						tx.insert(runParts)
+						const inserted = tx
+							.insert(runParts)
 							.values({
 								runId: run.id,
 								part,
 								at: new Date().toISOString(),
 							})
-							.run();
+							.returning({ id: runParts.id })
+							.get();
 						return {
 							value: undefined,
-							events: [{ type: "run.part", runId: run.id, part }],
+							events: [
+								{
+									type: "run.part",
+									runId: run.id,
+									partId: inserted.id,
+									part,
+								},
+							],
 						};
 					});
 				},

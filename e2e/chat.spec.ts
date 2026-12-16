@@ -98,11 +98,22 @@ test("factory starts runs, streams live transcripts, and cancels a held run", as
 	await expect(runHeader).toContainText("running");
 	await expect(page.getByRole("button", { name: /Edit/i })).toBeVisible();
 
+	let partsRequestsAfterLive = 0;
+	page.on("request", (req) => {
+		if (req.url().endsWith(`/api/runs/${firstRunId}/parts`)) {
+			partsRequestsAfterLive += 1;
+		}
+	});
+
 	await rm(firstGate);
 	await expect(runHeader).toContainText("succeeded");
 	await expect(
 		page.getByText("Updated README.md with: add a line to the README"),
 	).toBeVisible();
+	expect(
+		partsRequestsAfterLive,
+		"live run.part appends to cache without refetching the full transcript",
+	).toBe(0);
 
 	await page.getByLabel("Brief").fill("hold for cancel");
 	await page.getByRole("button", { name: "Start run" }).click();

@@ -40,6 +40,14 @@ const storedRows: { [Type in ServerEventType]: [unknown, ...unknown[]] } = {
 			seq: 6,
 			at: "2026-11-18T09:41:13.000Z",
 		},
+		{
+			type: "run.part",
+			runId: "8e3f1a2b-7c4d-4e5f-9a6b-1c2d3e4f5a6b",
+			partId: 1,
+			part: { kind: "text", text: "Updated README.md" },
+			seq: 9,
+			at: "2026-12-16T10:00:02.000Z",
+		},
 	],
 	"chat.changed": [
 		{

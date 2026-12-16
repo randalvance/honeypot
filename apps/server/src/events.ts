@@ -17,6 +17,7 @@ export const ServerEvent = z.discriminatedUnion("type", [
 	z.object({
 		type: z.literal("run.part"),
 		runId: RunId,
+		partId: z.number().int().positive().optional(),
 		part: TranscriptPart,
 	}),
 	z.object({ type: z.literal("chat.changed"), chatId: ChatId }),

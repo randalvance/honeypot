@@ -1,16 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { hc } from "hono/client";
-import { describe, expect, test, vi } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
 import type { AppType } from "../src/app.ts";
-import {
-	extractSdkParts,
-	extractSdkSessionId,
-} from "../src/modules/runs/claude.ts";
 import type { RuntimeConfig } from "../src/modules/runs/runtime.ts";
 import { stubChatGateFile } from "../src/modules/runs/stub.ts";
+import { startGitHubStub } from "./github-stub.ts";
 import {
 	errorOf,
 	headSeq,
@@ -271,109 +267,127 @@ test(
 	timeout,
 );
 
-describe("extractSdkParts and extractSdkSessionId", () => {
-	test("extracts text, thinking/reasoning, and tool_use blocks from assistant messages", () => {
-		const message = {
-			type: "assistant",
-			session_id: "sess-123",
-			message: {
-				role: "assistant",
-				content: [
-					{ type: "thinking", thinking: "Let me check the file first." },
-					{ type: "thinking", thinking: "" },
-					{
-						type: "tool_use",
-						id: "toolu_01",
-						name: "Read",
-						input: { file_path: "README.md" },
-					},
-					{
-						type: "tool_use",
-						id: "toolu_02",
-						name: "NoArgs",
-						input: "not-a-record",
-					},
-					{ type: "text", text: "" },
-					{ type: "text", text: "Here is the summary." },
-				],
-			},
-		} as unknown as SDKMessage;
+test(
+	"a failed chat turn persists its error and recovers on a follow-up message",
+	async () => {
+		const { api } = await serve();
 
-		expect(extractSdkSessionId(message)).toBe("sess-123");
-		expect(extractSdkParts(message)).toEqual([
-			{ kind: "reasoning", text: "Let me check the file first." },
+		const created = await api.chats.$post({
+			json: { message: "fail: rate limit exceeded" },
+		});
+		expect(created.status).toBe(201);
+		if (created.status !== 201) throw new Error("expected 201");
+		const { chat } = await created.json();
+
+		const failed = await settled(api, chat.id);
+		expect(failed.chat.status).toBe("failed");
+		expect(failed.chat.error).toBe("rate limit exceeded");
+		expect(failed.messages[1]?.status).toBe("error");
+		expect(failed.messages[1]?.parts).toEqual([
 			{
-				kind: "tool_call",
-				callId: "toolu_01",
-				name: "Read",
-				input: { file_path: "README.md" },
+				kind: "reasoning",
+				text: "Planning response for: fail: rate limit exceeded",
 			},
-			{
-				kind: "tool_call",
-				callId: "toolu_02",
-				name: "NoArgs",
-				input: {},
-			},
-			{ kind: "text", text: "Here is the summary." },
+			expect.objectContaining({ kind: "tool_call", name: "Read" }),
+			expect.objectContaining({ kind: "tool_result", isError: false }),
 		]);
-	});
 
-	test("extracts tool_result blocks from user messages with string and array content and error flags", () => {
-		const message = {
-			type: "user",
-			session_id: "sess-456",
-			message: {
-				role: "user",
-				content: [
-					{
-						type: "tool_result",
-						tool_use_id: "toolu_01",
-						content: "# README",
-					},
-					{
-						type: "tool_result",
-						tool_use_id: "toolu_02",
-						content: [
-							{ type: "text", text: "line 1" },
-							{ type: "text", text: "line 2" },
-						],
-						is_error: true,
-					},
-				],
+		const recovered = await api.chats[":chatId"].messages.$post({
+			param: { chatId: chat.id },
+			json: { message: "Try again" },
+		});
+		expect(recovered.status).toBe(201);
+
+		const done = await settled(api, chat.id);
+		expect(done.chat.status).toBe("idle");
+		expect(done.chat.error).toBeUndefined();
+		expect(done.messages).toHaveLength(4);
+		expect(done.messages[3]?.status).toBe("done");
+		expect(done.messages[3]?.parts).toContainEqual({
+			kind: "text",
+			text: `Resumed (stub-session-${chat.id}): Try again`,
+		});
+	},
+	timeout,
+);
+
+test(
+	"a chat bound to a minion, project, and repo stores their snapshots and rejects invalid inputs",
+	async () => {
+		const github = await startGitHubStub({
+			"acme/api": { defaultBranch: "main" },
+		});
+		onTestFinished(() => github.close());
+		const dbPath = tempDbPath();
+		const server = await startFresh(dbPath, {
+			github: github.config,
+			runtime: { kind: "stub" },
+		});
+		const api = hc<AppType>(server.url.href).api;
+
+		const projectRes = await api.projects.$post({
+			json: { name: "Checkout", repos: ["acme/api"] },
+		});
+		expect(projectRes.status).toBe(201);
+		if (projectRes.status !== 201) throw new Error("expected 201");
+		const { project } = await projectRes.json();
+
+		const minionRes = await api.minions.$post({
+			json: {
+				name: "Scout",
+				profile: { systemPrompt: "", skills: [], mcpServers: {} },
 			},
-		} as unknown as SDKMessage;
+		});
+		expect(minionRes.status).toBe(201);
+		if (minionRes.status !== 201) throw new Error("expected 201");
+		const { minion } = await minionRes.json();
 
-		expect(extractSdkSessionId(message)).toBe("sess-456");
-		expect(extractSdkParts(message)).toEqual([
-			{
-				kind: "tool_result",
-				callId: "toolu_01",
-				output: "# README",
-				isError: false,
+		const beforeBad = await headSeq(server.url);
+		const repoWithoutProject = await fetch(new URL("/api/chats", server.url), {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ repo: "acme/api", message: "hello" }),
+		});
+		expect(repoWithoutProject.status).toBe(400);
+		expect((await errorOf(repoWithoutProject)).code).toBe("invalid_request");
+
+		const missingMinion = await api.chats.$post({
+			json: {
+				agent: { kind: "minion", minionId: randomUUID() },
+				message: "hello",
 			},
-			{
-				kind: "tool_result",
-				callId: "toolu_02",
-				output: "line 1\nline 2",
-				isError: true,
+		});
+		expect(missingMinion.status).toBe(404);
+		expect((await errorOf(missingMinion)).code).toBe("not_found");
+		expect(await headSeq(server.url), "rejected calls log nothing").toBe(
+			beforeBad,
+		);
+
+		const created = await api.chats.$post({
+			json: {
+				agent: { kind: "minion", minionId: minion.id },
+				projectId: project.id,
+				repo: "acme/api",
+				message: "Inspect checkout",
 			},
-		]);
-	});
-
-	test("ignores non-content messages and missing or empty session ids", () => {
-		const systemMsg = {
-			type: "system",
-			subtype: "init",
-			session_id: "",
-		} as unknown as SDKMessage;
-		const userStringMsg = {
-			type: "user",
-			message: { role: "user", content: "plain string prompt" },
-		} as unknown as SDKMessage;
-
-		expect(extractSdkSessionId(systemMsg)).toBeUndefined();
-		expect(extractSdkParts(systemMsg)).toEqual([]);
-		expect(extractSdkSessionId(userStringMsg)).toBeUndefined();
-		expect(extractSdkParts(userStringMsg)).toEqual([]);
-	});
-});
+		});
+		expect(created.status).toBe(201);
+		if (created.status !== 201) throw new Error("expected 201");
+		const { chat } = await created.json();
+		expect(chat.agent).toEqual({
+			kind: "minion",
+			minionId: minion.id,
+			name: "Scout",
+		});
+		expect(chat.projectId).toBe(project.id);
+		expect(chat.repo).toEqual({
+			kind: "github",
+			owner: "acme",
+			name: "api",
+			defaultBranch: "main",
+		});
+		const done = await settled(api, chat.id);
+		expect(done.chat.status).toBe("idle");
+	},
+	timeout,
+);

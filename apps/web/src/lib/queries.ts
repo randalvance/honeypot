@@ -8,6 +8,7 @@ import type {
 	RunId,
 	ServerEventType,
 	StoredEvent,
+	StoredTranscriptPart,
 } from "@honeypot/server/api";
 import type { StreamStatus } from "@honeypot/server/events";
 import {
@@ -188,7 +189,7 @@ export const staleAfter: {
 		agentKeys.minions.detail(event.minionId),
 	],
 	"run.changed": (event) => [runKeys.list, runKeys.detail(event.runId)],
-	"run.part": (event) => [runKeys.parts(event.runId)],
+	"run.part": () => [],
 	"chat.changed": (event) => [chatKeys.list, chatKeys.detail(event.chatId)],
 	"chat.part": () => [],
 };
@@ -202,6 +203,25 @@ export function syncQueryCache(queryClient: QueryClient): () => void {
 	return subscribeServerEvents({
 		onStatus: invalidateAllOnReconnect(queryClient),
 		onEvent: (event) => {
+			if (event.type === "run.part") {
+				let appended = false;
+				queryClient.setQueryData<StoredTranscriptPart[]>(
+					runKeys.parts(event.runId),
+					(current) => {
+						if (!current) return current;
+						const id = event.partId ?? -event.seq;
+						appended = true;
+						if (current.some((entry) => entry.id === id)) return current;
+						return [...current, { id, part: event.part, at: event.at }];
+					},
+				);
+				if (!appended) {
+					void queryClient.invalidateQueries({
+						queryKey: runKeys.parts(event.runId),
+					});
+				}
+				return;
+			}
 			if (event.type === "chat.part") {
 				let appended = false;
 				queryClient.setQueryData<ChatDetail>(
