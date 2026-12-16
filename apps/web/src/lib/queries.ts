@@ -1,9 +1,14 @@
 import type {
+	Chat,
+	ChatId,
+	ChatMessage,
 	EventOf,
 	MinionId,
 	ProjectId,
+	RunId,
 	ServerEventType,
 	StoredEvent,
+	StoredTranscriptPart,
 } from "@honeypot/server/api";
 import type { StreamStatus } from "@honeypot/server/events";
 import {
@@ -13,6 +18,17 @@ import {
 } from "@tanstack/react-query";
 import { ApiRequestError, client, unwrap } from "@/lib/api";
 import { subscribeServerEvents } from "@/lib/server-events";
+
+export interface ChatDetail {
+	readonly chat: Chat;
+	readonly messages: ChatMessage[];
+}
+
+function retryUnlessNotFound(failures: number, error: Error): boolean {
+	return (
+		!(error instanceof ApiRequestError && error.status === 404) && failures < 3
+	);
+}
 
 export const projectKeys = {
 	list: ["projects", "list"] as const,
@@ -27,6 +43,17 @@ export const agentKeys = {
 		list: ["minions", "list"] as const,
 		detail: (id: MinionId) => ["minions", "detail", id] as const,
 	},
+};
+
+export const chatKeys = {
+	list: ["chats", "list"] as const,
+	detail: (id: ChatId) => ["chats", "detail", id] as const,
+};
+
+export const runKeys = {
+	list: ["runs", "list"] as const,
+	detail: (id: RunId) => ["runs", "detail", id] as const,
+	parts: (id: RunId) => ["runs", "parts", id] as const,
 };
 
 export const projectQueries = {
@@ -89,11 +116,62 @@ export const agentQueries = {
 							}),
 						)
 					).minion,
-				retry: (failures, error) =>
-					!(error instanceof ApiRequestError && error.status === 404) &&
-					failures < 3,
+				retry: retryUnlessNotFound,
 			}),
 	},
+};
+
+export const chatQueries = {
+	list: () =>
+		queryOptions({
+			queryKey: chatKeys.list,
+			queryFn: async () => (await unwrap(client.api.chats.$get())).chats,
+		}),
+	detail: (id: ChatId) =>
+		queryOptions({
+			queryKey: chatKeys.detail(id),
+			queryFn: async (): Promise<ChatDetail> =>
+				await unwrap(
+					client.api.chats[":chatId"].$get({
+						param: { chatId: id },
+					}),
+				),
+			retry: retryUnlessNotFound,
+		}),
+};
+
+export const runQueries = {
+	list: () =>
+		queryOptions({
+			queryKey: runKeys.list,
+			queryFn: async () => (await unwrap(client.api.runs.$get())).runs,
+		}),
+	detail: (id: RunId) =>
+		queryOptions({
+			queryKey: runKeys.detail(id),
+			queryFn: async () =>
+				(
+					await unwrap(
+						client.api.runs[":runId"].$get({
+							param: { runId: id },
+						}),
+					)
+				).run,
+			retry: retryUnlessNotFound,
+		}),
+	parts: (id: RunId) =>
+		queryOptions({
+			queryKey: runKeys.parts(id),
+			queryFn: async () =>
+				(
+					await unwrap(
+						client.api.runs[":runId"].parts.$get({
+							param: { runId: id },
+						}),
+					)
+				).parts,
+			retry: retryUnlessNotFound,
+		}),
 };
 
 export const staleAfter: {
@@ -110,7 +188,10 @@ export const staleAfter: {
 		agentKeys.minions.list,
 		agentKeys.minions.detail(event.minionId),
 	],
-	"run.changed": () => [],
+	"run.changed": (event) => [runKeys.list, runKeys.detail(event.runId)],
+	"run.part": () => [],
+	"chat.changed": (event) => [chatKeys.list, chatKeys.detail(event.chatId)],
+	"chat.part": () => [],
 };
 
 function staleFor(event: StoredEvent): QueryKey[] {
@@ -122,6 +203,53 @@ export function syncQueryCache(queryClient: QueryClient): () => void {
 	return subscribeServerEvents({
 		onStatus: invalidateAllOnReconnect(queryClient),
 		onEvent: (event) => {
+			if (event.type === "run.part") {
+				let appended = false;
+				queryClient.setQueryData<StoredTranscriptPart[]>(
+					runKeys.parts(event.runId),
+					(current) => {
+						if (!current) return current;
+						const id = event.partId ?? -event.seq;
+						appended = true;
+						if (current.some((entry) => entry.id === id)) return current;
+						return [...current, { id, part: event.part, at: event.at }];
+					},
+				);
+				if (!appended) {
+					void queryClient.invalidateQueries({
+						queryKey: runKeys.parts(event.runId),
+					});
+				}
+				return;
+			}
+			if (event.type === "chat.part") {
+				let appended = false;
+				queryClient.setQueryData<ChatDetail>(
+					chatKeys.detail(event.chatId),
+					(current) => {
+						if (!current) return current;
+						const index = current.messages.findIndex(
+							(message) => message.id === event.messageId,
+						);
+						if (index === -1) return current;
+						appended = true;
+						return {
+							...current,
+							messages: current.messages.map((message, i) =>
+								i === index
+									? { ...message, parts: [...message.parts, event.part] }
+									: message,
+							),
+						};
+					},
+				);
+				if (!appended) {
+					void queryClient.invalidateQueries({
+						queryKey: chatKeys.detail(event.chatId),
+					});
+				}
+				return;
+			}
 			for (const queryKey of staleFor(event)) {
 				void queryClient.invalidateQueries({ queryKey });
 			}

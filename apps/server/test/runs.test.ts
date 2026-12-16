@@ -183,14 +183,79 @@ test(
 			await git(origin(github, "acme/api"), "branch", "--list", "honeypot/*"),
 			"nothing was pushed",
 		).toBe("");
-		const events = await readEvents(server.url, { after: before, count: 2 });
+		const events = await readEvents(server.url, { after: before, count: 5 });
 		expect(events).toEqual([
 			expect.objectContaining({ type: "run.changed", runId: run.id }),
+			expect.objectContaining({
+				type: "run.part",
+				runId: run.id,
+				part: {
+					kind: "tool_call",
+					callId: `stub-${run.id}`,
+					name: "Edit",
+					input: {
+						file_path: "README.md",
+						brief: "add a line to the README",
+					},
+				},
+			}),
+			expect.objectContaining({
+				type: "run.part",
+				runId: run.id,
+				part: {
+					kind: "tool_result",
+					callId: `stub-${run.id}`,
+					output: "Updated README.md",
+					isError: false,
+				},
+			}),
+			expect.objectContaining({
+				type: "run.part",
+				runId: run.id,
+				part: {
+					kind: "text",
+					text: "Updated README.md with: add a line to the README",
+				},
+			}),
 			expect.objectContaining({ type: "run.changed", runId: run.id }),
 		]);
-		expect(await headSeq(server.url), "one event to start, one to end").toBe(
-			before + 2,
-		);
+		expect(
+			await headSeq(server.url),
+			"start, three transcript parts, and end",
+		).toBe(before + 5);
+
+		const partsResponse = await api.runs[":runId"].parts.$get({
+			param: { runId: run.id },
+		});
+		expect(partsResponse.status).toBe(200);
+		if (partsResponse.status !== 200) throw new Error("expected 200");
+		const { parts } = await partsResponse.json();
+		expect(parts.map((entry) => entry.part)).toEqual([
+			{
+				kind: "tool_call",
+				callId: `stub-${run.id}`,
+				name: "Edit",
+				input: {
+					file_path: "README.md",
+					brief: "add a line to the README",
+				},
+			},
+			{
+				kind: "tool_result",
+				callId: `stub-${run.id}`,
+				output: "Updated README.md",
+				isError: false,
+			},
+			{
+				kind: "text",
+				text: "Updated README.md with: add a line to the README",
+			},
+		]);
+
+		const listResponse = await api.runs.$get();
+		expect(listResponse.status).toBe(200);
+		if (listResponse.status !== 200) throw new Error("expected 200");
+		expect((await listResponse.json()).runs).toEqual([run]);
 	},
 	timeout,
 );
@@ -547,6 +612,113 @@ test("reading a run that does not exist is not_found", async () => {
 	expect(response.status).toBe(404);
 	expect((await errorOf(response)).code).toBe("not_found");
 });
+
+test(
+	"run transcript parts survive a server restart and list orders runs newest first",
+	async () => {
+		const dbPath = tempDbPath();
+		const github = await gitHub();
+		const first = await serve({ dbPath, github });
+		const { project, minion } = await setUp(first.api);
+
+		const firstRun = await startRun(first.api, {
+			projectId: project.id,
+			minionId: minion.id,
+			repo: "acme/api",
+			brief: "first edit",
+		});
+		await settled(first.api, firstRun.id);
+
+		const secondRun = await startRun(first.api, {
+			projectId: project.id,
+			minionId: minion.id,
+			repo: "acme/api",
+			brief: "second edit",
+		});
+		await settled(first.api, secondRun.id);
+
+		await first.server.stop();
+		const restarted = await serve({ dbPath, github });
+
+		const listRes = await restarted.api.runs.$get();
+		expect(listRes.status).toBe(200);
+		if (listRes.status !== 200) throw new Error("expected 200");
+		expect((await listRes.json()).runs.map((r) => r.id)).toEqual([
+			secondRun.id,
+			firstRun.id,
+		]);
+
+		const partsRes = await restarted.api.runs[":runId"].parts.$get({
+			param: { runId: firstRun.id },
+		});
+		expect(partsRes.status).toBe(200);
+		if (partsRes.status !== 200) throw new Error("expected 200");
+		expect(
+			(await partsRes.json()).parts.map((entry) => entry.part.kind),
+		).toEqual(["tool_call", "tool_result", "text"]);
+	},
+	timeout,
+);
+
+test(
+	"cancelling a held run marks it cancelled, preserves pre-cancel parts, and rejects a second cancel",
+	async () => {
+		const { api, github, gateDir } = await serve({ gated: true });
+		const { project, minion } = await setUp(api);
+		const seed = await git(origin(github, "acme/api"), "rev-parse", "main");
+
+		const run = await startRun(api, {
+			projectId: project.id,
+			minionId: minion.id,
+			repo: "acme/api",
+			brief: "held for cancel",
+		});
+		await vi.waitFor(
+			() => expect(existsSync(stubGateFile(gateDir, run.id))).toBe(true),
+			{ timeout: 10_000, interval: 20 },
+		);
+
+		const cancelRes = await api.runs[":runId"].cancel.$post({
+			param: { runId: run.id },
+		});
+		expect(cancelRes.status).toBe(200);
+		if (cancelRes.status !== 200) throw new Error("expected 200");
+		const cancelled = (await cancelRes.json()).run;
+		expect(cancelled.state).toEqual({
+			kind: "failed",
+			reason: "cancelled",
+			message: "cancelled by user",
+			at: expect.any(String),
+		});
+
+		const partsRes = await api.runs[":runId"].parts.$get({
+			param: { runId: run.id },
+		});
+		expect(partsRes.status).toBe(200);
+		if (partsRes.status !== 200) throw new Error("expected 200");
+		expect(
+			(await partsRes.json()).parts.map((entry) => entry.part.kind),
+			"pre-gate tool parts are persisted and final text is not emitted",
+		).toEqual(["tool_call", "tool_result"]);
+		expect(
+			await git(run.worktree, "rev-list", "--count", `${seed}..HEAD`),
+			"a cancelled run commits nothing",
+		).toBe("0");
+
+		const secondCancel = await api.runs[":runId"].cancel.$post({
+			param: { runId: run.id },
+		});
+		expect(secondCancel.status).toBe(409);
+		expect((await errorOf(secondCancel)).code).toBe("conflict");
+
+		const missingCancel = await api.runs[":runId"].cancel.$post({
+			param: { runId: randomUUID() },
+		});
+		expect(missingCancel.status).toBe(404);
+		expect((await errorOf(missingCancel)).code).toBe("not_found");
+	},
+	timeout,
+);
 
 test("the web client sees branded run ids and the run state union", () => {
 	type Start = Awaited<ReturnType<Api["runs"]["$post"]>>;

@@ -1,13 +1,17 @@
 import { z } from "zod";
-import type { Minion } from "../agents/model.ts";
+import type { McpServerConfig, Minion, SkillRef } from "../agents/model.ts";
+import type { ChatId } from "../chat/model.ts";
 import type { Project, RepoRef } from "../projects/model.ts";
-import type { RunId } from "./model.ts";
+import type { RunId, TranscriptPart } from "./model.ts";
 import { createStubRuntime } from "./stub.ts";
 
-/** Which adapter runs minions. It is data, so `main.ts` builds it from the environment and the browser tests pick the stub. */
+/** Which adapter runs minions and chats. It is data, so `main.ts` builds it from the environment and the browser tests pick the stub. */
 export const RuntimeConfig = z.discriminatedUnion("kind", [
-	z.strictObject({ kind: z.literal("claude") }),
-	/** With `gateDir`, each session writes `<gateDir>/<runId>.held` after its edit and holds until that file is gone or the signal aborts. */
+	z.strictObject({
+		kind: z.literal("claude"),
+		executablePath: z.string().min(1).optional(),
+	}),
+	/** With `gateDir`, each session writes `<gateDir>/<runId>.held` (or `chat-<chatId>.held`) and holds until that file is gone or the signal aborts. */
 	z.strictObject({
 		kind: z.literal("stub"),
 		gateDir: z.string().min(1).optional(),
@@ -29,11 +33,33 @@ export interface Session {
 	readonly project: Pick<Project, "name" | "context">;
 	readonly repo: RepoRef;
 	readonly brief: string;
+	readonly onPart?: (part: TranscriptPart) => void;
 }
 
 export type SessionEnd =
 	| { readonly kind: "finished" }
 	| { readonly kind: "failed"; readonly message: string };
+
+export interface ChatTurn {
+	readonly chatId: ChatId;
+	readonly cwd: string;
+	readonly scratch: string;
+	readonly resumeSessionId?: string;
+	readonly systemPrompt: string;
+	readonly skills: readonly SkillRef[];
+	readonly mcpServers: Readonly<Record<string, McpServerConfig>>;
+	readonly prompt: string;
+	readonly onSessionId?: (sessionId: string) => void;
+	readonly onPart?: (part: TranscriptPart) => void;
+}
+
+export type ChatTurnEnd =
+	| { readonly kind: "finished"; readonly sessionId?: string }
+	| {
+			readonly kind: "failed";
+			readonly message: string;
+			readonly sessionId?: string;
+	  };
 
 export interface RuntimeAdapter {
 	/**
@@ -41,6 +67,11 @@ export interface RuntimeAdapter {
 	 * After `signal` aborts, it ends the agent and settles promptly. The caller checks the signal.
 	 */
 	run(session: Session, signal: AbortSignal): Promise<SessionEnd>;
+	/**
+	 * Runs one turn of a chat session. Resolves `finished` or `failed` and never rejects.
+	 * After `signal` aborts, it ends the agent and settles promptly. The caller checks the signal.
+	 */
+	chat(turn: ChatTurn, signal: AbortSignal): Promise<ChatTurnEnd>;
 }
 
 export function createRuntime(
@@ -48,13 +79,19 @@ export function createRuntime(
 	deps: { readonly skillsDir: string },
 ): RuntimeAdapter {
 	switch (config.kind) {
-		case "claude":
+		case "claude": {
+			const claudeDeps = {
+				skillsDir: deps.skillsDir,
+				...(config.executablePath === undefined
+					? {}
+					: { executablePath: config.executablePath }),
+			};
 			return {
 				async run(session, signal) {
 					try {
 						// Imported on first use, so a process on the stub never loads the SDK.
 						const { createClaudeRuntime } = await import("./claude.ts");
-						return await createClaudeRuntime(deps).run(session, signal);
+						return await createClaudeRuntime(claudeDeps).run(session, signal);
 					} catch (error) {
 						return {
 							kind: "failed",
@@ -62,7 +99,22 @@ export function createRuntime(
 						};
 					}
 				},
+				async chat(turn, signal) {
+					try {
+						const { createClaudeRuntime } = await import("./claude.ts");
+						return await createClaudeRuntime(claudeDeps).chat(turn, signal);
+					} catch (error) {
+						return {
+							kind: "failed",
+							message: error instanceof Error ? error.message : String(error),
+							...(turn.resumeSessionId === undefined
+								? {}
+								: { sessionId: turn.resumeSessionId }),
+						};
+					}
+				},
 			};
+		}
 		case "stub":
 			return createStubRuntime(config);
 	}

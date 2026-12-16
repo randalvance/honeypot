@@ -19,9 +19,11 @@ The runs module calls one interface, `RuntimeAdapter`, and owns everything aroun
 | Concern | Choice |
 | --- | --- |
 | Agent SDK | `@anthropic-ai/claude-agent-sdk` 0.3.322, pinned exactly. It was the newest release that `minimumReleaseAge` allowed when the epic started. `modules/runs/claude.ts` is the only file that imports it, and it loads the SDK with a dynamic import, so the tests never load it. |
-| Adapter | `RuntimeAdapter.run(session, signal)` resolves `finished` or `failed` and never rejects. The runs store builds the `Session`, which holds the worktree, the branch, the minion, the project context, and the brief. An adapter never reads the database. |
-| Picking an adapter | `RuntimeConfig` is data, either `{ kind: "claude" }` or `{ kind: "stub", gateDir? }`. `main.ts` builds it from `HONEYPOT_RUNTIME` and `HONEYPOT_STUB_GATE_DIR`, so the browser tests pick the stub the same way they pick the GitHub stub. |
-| The stub | It appends the brief to `README.md` in the worktree and never runs git. A brief that starts with `fail:` ends the session as failed. With a gate folder, each session writes `<gateDir>/<runId>.held` after its edit and waits until a test deletes that file, so a test can hold two runs in the middle of their work. |
+| Adapter | `RuntimeAdapter.run(session, signal)` resolves `finished` or `failed` and never rejects. `RuntimeAdapter.chat(turn, signal)` runs one turn of a multi-turn chat and returns the Claude session id alongside its outcome. Both accept an `onPart` callback for structured `TranscriptPart` items. The stores build the inputs, so an adapter never reads the database. |
+| Picking an adapter | `RuntimeConfig` is data, either `{ kind: "claude", executablePath? }` or `{ kind: "stub", gateDir? }`. `main.ts` builds it from `HONEYPOT_RUNTIME`, optional `HONEYPOT_CLAUDE_PATH`, and `HONEYPOT_STUB_GATE_DIR`, so the browser tests pick the stub the same way they pick the GitHub stub. When `HONEYPOT_CLAUDE_PATH` is set, the Claude adapter passes it as `pathToClaudeCodeExecutable`. |
+| The stub | For runs, it emits an `Edit` tool call and result, appends the brief to `README.md`, and emits a summary text part without running git. For chats, it emits reasoning, a `Read` tool call and result, and an echo or resumed reply. A brief or prompt that starts with `fail:` ends as failed. With a gate folder, each run writes `<gateDir>/<runId>.held` and each chat turn writes `<gateDir>/chat-<chatId>.held` and waits until a test deletes that file. |
+| Streamed transcripts | `claude.ts` extracts `text`, `reasoning`, `tool_call`, and `tool_result` parts from SDK messages and delivers them to `onPart`. The runs store persists each part in `run_parts` and emits `run.part` over SSE. The chats store appends each part to the streaming assistant message and emits `chat.part` over SSE. |
+| Multi-turn chats | Each chat uses `<workspace>/chats/chat-<id>/cwd` and `<workspace>/chats/chat-<id>/scratch`. The Claude adapter captures `session_id` from SDK messages, stores it on the chat row as `claudeSessionId`, and passes it as `resume` on follow-up turns. Stopping a chat aborts the turn and marks its streaming message `stopped`. Cancelling a run aborts the session and ends the run `failed` with reason `cancelled`. |
 | Repo layout | One bare clone per repo at `<workspace>/repos/<owner>/<name>.git`, with no checkout, shared by every run. Each run adds its own worktree at `<workspace>/worktrees/run-<id>` on its own branch, `honeypot/run-<id>`, cut from the remote's default branch. `<workspace>/scratch/run-<id>` holds the agent's config folder outside the worktree. Opening a worktree runs one at a time per repo. In a stress run of 16 opens at once on one clone without that, 6 of 480 `git worktree add` calls failed while reading a sibling worktree's half-written admin folder. |
 | Clone source | `GITHUB_SERVER_URL`, default `https://github.com`, which is the name GitHub Actions already sets. The tests point it at a folder of local bare repos. |
 | The final commit | When the adapter finishes, the runtime stages whatever the minion left uncommitted and commits it as one commit on the run's branch. The run records the branch tip as its `head`. A failed session commits nothing, and its worktree keeps the changes. |
@@ -31,12 +33,12 @@ The runs module calls one interface, `RuntimeAdapter`, and owns everything aroun
 
 ## Consequences
 
-- The tests and the browser tests never start a Claude Code process. `claude.ts` runs only under `pnpm dev`, which needs `ANTHROPIC_API_KEY`. `.devcontainer/devcontainer.json` passes it in from the host.
+- The tests and the browser tests never start a Claude Code process. `claude.ts` runs only under `pnpm dev`, which needs either `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN`. `.devcontainer/devcontainer.json` passes both variables in from the host. Set `HONEYPOT_CLAUDE_PATH` to point the SDK at a custom Claude Code binary.
 - `pnpm test` needs `git` on the `PATH`.
 - Worktrees, run branches, and bare clones stay on disk after a run ends. Cleanup is a later decision.
 - Runs never push. A later epic pushes the run's branch and opens a pull request.
 - Each Claude run is one Claude Code process. Nothing caps how many run at once yet.
-- The transcript (box 2), outcome lists (box 3), and cancel (box 5) extend `Session` and `RunFailure` without changing what exists. A stored failure reason is never renamed or removed, because run rows keep parsing forever.
+- Outcome lists (box 3) extend `Session` and `RunFailure` without changing what exists. Streamed transcripts (`run.part` and `chat.part`), multi-turn chats, and cancel (`cancelled`) already use that extension path. A stored failure reason is never renamed or removed, because run rows keep parsing forever.
 
 ## Alternatives considered
 

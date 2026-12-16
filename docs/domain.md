@@ -28,7 +28,10 @@ This page defines the words Honeypot uses and the data shape behind each one. Co
 | Transition | An allowed move from one step to the next step, or to the end of the run, for one outcome. |
 | Run | One execution of work in a project repo, in its own git worktree and branch. Until workflows arrive, a run is one minion working one brief. The workflows epic makes a run execute a workflow for one task. |
 | Brief | The instructions a minion receives for one run, such as "add a line to the README". |
-| Runtime adapter | The part of Honeypot that runs a minion's agent for one run. The Claude Agent SDK is the first one. The tests use a stub that appends the brief to the README. |
+| Runtime adapter | The part of Honeypot that runs a minion or chat agent. The Claude Agent SDK is the first one. The tests use a stub that appends the brief to the README and echoes chat turns. |
+| Transcript part | One structured output item from an agent turn. It is a text block, a reasoning block, a tool call, or a tool result. Both runs and chat messages record transcript parts. |
+| Chat | A multi-turn conversation with the companion or a minion. A chat may attach a project and a repo, and it resumes its Claude session across turns. |
+| Chat message | One user prompt or assistant reply inside a chat. Each message holds ordered transcript parts and a status. |
 | Handoff | A recorded transition inside a run. It carries the artifacts from one minion to the next. Handoffs arrive with workflows. |
 | Board | The kanban view of tasks. It can sync with a GitHub Projects board. |
 | Factory view | The live view of runs. It shows each minion at work and each handoff to the next step. |
@@ -51,6 +54,8 @@ type StepId = Brand<string, "StepId">;
 type PlaybookId = Brand<string, "PlaybookId">;
 type TaskId = Brand<string, "TaskId">;
 type RunId = Brand<string, "RunId">;
+type ChatId = Brand<string, "ChatId">;
+type ChatMessageId = Brand<string, "ChatMessageId">;
 type Outcome = Brand<string, "Outcome">;
 type RepoKey = Brand<string, "RepoKey">;
 
@@ -153,7 +158,19 @@ interface Task {
 	issue?: { repo: RepoRef; number: number };
 }
 
-type RunFailure = "workspace_failed" | "agent_failed" | "interrupted";
+type RunFailure = "workspace_failed" | "agent_failed" | "interrupted" | "cancelled";
+
+type TranscriptPart =
+	| { kind: "text"; text: string }
+	| { kind: "reasoning"; text: string }
+	| { kind: "tool_call"; callId: string; name: string; input: Record<string, unknown> }
+	| { kind: "tool_result"; callId: string; output: string; isError: boolean };
+
+interface StoredTranscriptPart {
+	id: number;
+	part: TranscriptPart;
+	at: string;
+}
 
 type RunState =
 	| { kind: "running" }
@@ -172,6 +189,35 @@ interface Run {
 	startedAt: string;
 }
 
+type ChatAgent =
+	| { kind: "companion" }
+	| { kind: "minion"; minionId: MinionId; name: string };
+
+type ChatStatus = "idle" | "running" | "failed";
+type ChatMessageStatus = "streaming" | "done" | "error" | "stopped";
+
+interface Chat {
+	id: ChatId;
+	title: string;
+	agent: ChatAgent;
+	projectId?: ProjectId;
+	repo?: RepoRef;
+	claudeSessionId?: string;
+	status: ChatStatus;
+	error?: string;
+	createdAt: string;
+	updatedAt: string;
+}
+
+interface ChatMessage {
+	id: ChatMessageId;
+	chatId: ChatId;
+	role: "user" | "assistant";
+	parts: TranscriptPart[];
+	status: ChatMessageStatus;
+	createdAt: string;
+}
+
 interface Handoff {
 	from: StepId;
 	outcome: Outcome;
@@ -181,7 +227,9 @@ interface Handoff {
 }
 ```
 
-A run copies its repo and its minion's name when it starts, so it reads the same after the minion is renamed or deleted. Its branch is `honeypot/run-<id>`. `head` is the branch's tip after Honeypot's commit. `workspace_failed` means Honeypot could not clone, add the worktree, or commit. `agent_failed` means the minion's agent ended with an error. `interrupted` means the server stopped during the run. When workflows arrive, a run gains `taskId`, `playbookId`, `workflowId`, the current `step`, and its `handoffs`.
+A run copies its repo and its minion's name when it starts, so it reads the same after the minion is renamed or deleted. Its branch is `honeypot/run-<id>`. `head` is the branch's tip after Honeypot's commit. `workspace_failed` means Honeypot could not clone, add the worktree, or commit. `agent_failed` means the minion's agent ended with an error. `interrupted` means the server stopped during the run. `cancelled` means a caller stopped the run before it finished. When workflows arrive, a run gains `taskId`, `playbookId`, `workflowId`, the current `step`, and its `handoffs`.
+
+A chat stores its agent snapshot, optional project and repo, and `claudeSessionId` once the runtime reports one. Follow-up turns pass that session id back to the runtime to continue the same conversation. Each assistant message accumulates `TranscriptPart` entries as the runtime streams them.
 
 A local repo's `path` is the top level of its Git repo with symlinks resolved, so a subfolder names its repo's top level. Its `name` is the folder's name, and its `defaultBranch` is the branch checked out when it was added. A repo's key is `owner/name` or the path. The API names a repo by its key, and GitHub keys compare ignoring case while local keys compare exactly. A repo source is parsed from one string: `https://github.com/owner/name`, `git@github.com:owner/name.git`, and `owner/name` name a GitHub repo, and a string that starts with `/` or `~` names a folder, with `~` as the server's home folder. A repo inspection's `uncommitted` counts the lines `git status --porcelain` prints in the folder, untracked files included.
 
@@ -204,3 +252,6 @@ A `SkillRef` is the name of a folder directly under the skills library. `mcpServ
 - When the minion's agent finishes, Honeypot commits whatever the minion left uncommitted, as one commit on the run's branch. A failed run commits nothing, and its worktree keeps the changes.
 - A run never pushes, and it never changes the repo's default branch.
 - A run on a local repo fetches the folder's default branch into Honeypot's own clone, so it starts from the last commit and never sees uncommitted changes. Honeypot never writes to the folder.
+- A chat runs at most one turn at a time. Sending a message while the chat is `running` fails with a conflict error.
+- A chat that names a `repo` also names its `projectId`, and that repo belongs to the project.
+- A chat that is `running` when the server stops becomes `failed` when the server starts again, and its streaming message becomes `stopped`.

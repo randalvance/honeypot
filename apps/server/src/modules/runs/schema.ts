@@ -1,9 +1,15 @@
 import { sql } from "drizzle-orm";
-import { check, index, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import {
+	check,
+	index,
+	integer,
+	sqliteTable,
+	text,
+} from "drizzle-orm/sqlite-core";
 import type { MinionId } from "../agents/model.ts";
 import type { ProjectId, RepoKey, RepoRef } from "../projects/model.ts";
 import { projects } from "../projects/schema.ts";
-import type { RunId, RunState } from "./model.ts";
+import type { RunId, RunState, TranscriptPart } from "./model.ts";
 
 /** No foreign key to minions or project repos, because one would stop the delete of a minion or a repo that a run used. A run keeps its own copy of both. */
 export const runs = sqliteTable(
@@ -40,4 +46,18 @@ export const runs = sqliteTable(
 		),
 		index("runs_running").on(t.state).where(sql`state = 'running'`),
 	],
+);
+
+export const runParts = sqliteTable(
+	"run_parts",
+	{
+		id: integer("id").primaryKey({ autoIncrement: true }),
+		runId: text("run_id")
+			.$type<RunId>()
+			.notNull()
+			.references(() => runs.id, { onDelete: "cascade" }),
+		part: text("part", { mode: "json" }).notNull().$type<TranscriptPart>(),
+		at: text("at").notNull(),
+	},
+	(t) => [index("run_parts_run").on(t.runId)],
 );
