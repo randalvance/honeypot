@@ -19,6 +19,17 @@ export type {
 	SkillRef,
 } from "./modules/agents/model.ts";
 export type {
+	Chat,
+	ChatAgent,
+	ChatId,
+	ChatMessage,
+	ChatMessageId,
+	ChatMessageStatus,
+	ChatStatus,
+	NewChat,
+	SendChatMessage,
+} from "./modules/chat/model.ts";
+export type {
 	ContextEntry,
 	ContextId,
 	GitHubRepoRef,
@@ -36,4 +47,6 @@ export type {
 	RunFailure,
 	RunId,
 	RunState,
+	StoredTranscriptPart,
+	TranscriptPart,
 } from "./modules/runs/model.ts";

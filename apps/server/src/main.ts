@@ -15,6 +15,7 @@ const Env = z.object({
 	HONEYPOT_SKILLS_DIR: z.string().min(1).optional(),
 	HONEYPOT_WORKSPACE_DIR: z.string().min(1).optional(),
 	HONEYPOT_RUNTIME: z.string().default("claude"),
+	HONEYPOT_CLAUDE_PATH: z.string().min(1).optional(),
 	HONEYPOT_STUB_GATE_DIR: z.string().min(1).optional(),
 	GITHUB_API_URL: z.url().default("https://api.github.com"),
 	GITHUB_SERVER_URL: z.url().default("https://github.com"),
@@ -23,18 +24,26 @@ const Env = z.object({
 const env = Env.safeParse(process.env);
 if (!env.success) throw new Error(z.prettifyError(env.error));
 const gateDir = env.data.HONEYPOT_STUB_GATE_DIR;
+const executablePath = env.data.HONEYPOT_CLAUDE_PATH;
 const runtime = RuntimeConfig.safeParse({
 	kind: env.data.HONEYPOT_RUNTIME,
 	...(gateDir === undefined ? {} : { gateDir }),
+	...(env.data.HONEYPOT_RUNTIME === "claude" && executablePath !== undefined
+		? { executablePath }
+		: {}),
 });
 if (!runtime.success) {
 	throw new Error(
 		`HONEYPOT_RUNTIME and HONEYPOT_STUB_GATE_DIR: ${z.prettifyError(runtime.error)}`,
 	);
 }
-if (runtime.data.kind === "claude" && !process.env.ANTHROPIC_API_KEY) {
+if (
+	runtime.data.kind === "claude" &&
+	!process.env.ANTHROPIC_API_KEY &&
+	!process.env.CLAUDE_CODE_OAUTH_TOKEN
+) {
 	console.warn(
-		"no ANTHROPIC_API_KEY: runs will fail. Set it, or set HONEYPOT_RUNTIME=stub.",
+		"no ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN: runs and chats will fail. Set one, or set HONEYPOT_RUNTIME=stub.",
 	);
 }
 

@@ -1,11 +1,20 @@
-import { cp, mkdir, writeFile } from "node:fs/promises";
+import { cp, mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
 	type Options,
 	query,
+	type SDKMessage,
 	type SDKResultMessage,
 } from "@anthropic-ai/claude-agent-sdk";
-import type { RuntimeAdapter, Session, SessionEnd } from "./runtime.ts";
+import type { SkillRef } from "../agents/model.ts";
+import type { TranscriptPart } from "./model.ts";
+import type {
+	ChatTurn,
+	ChatTurnEnd,
+	RuntimeAdapter,
+	Session,
+	SessionEnd,
+} from "./runtime.ts";
 
 const pluginName = "honeypot";
 
@@ -30,9 +39,78 @@ const disallowedTools = [
 	"WebSearch",
 ];
 
-/** Runs the minion as one Claude Code process through the Claude Agent SDK. */
+export function extractSdkParts(message: SDKMessage): TranscriptPart[] {
+	const parts: TranscriptPart[] = [];
+	if (message.type === "assistant") {
+		const content: unknown = message.message?.content;
+		if (!Array.isArray(content)) return parts;
+		for (const block of content) {
+			if (!isRecord(block)) continue;
+			if (
+				block.type === "text" &&
+				typeof block.text === "string" &&
+				block.text.length > 0
+			) {
+				parts.push({ kind: "text", text: block.text });
+			} else if (
+				block.type === "thinking" &&
+				typeof block.thinking === "string" &&
+				block.thinking.length > 0
+			) {
+				parts.push({ kind: "reasoning", text: block.thinking });
+			} else if (
+				block.type === "tool_use" &&
+				typeof block.id === "string" &&
+				block.id.length > 0 &&
+				typeof block.name === "string" &&
+				block.name.length > 0
+			) {
+				parts.push({
+					kind: "tool_call",
+					callId: block.id,
+					name: block.name,
+					input: isRecord(block.input) ? block.input : {},
+				});
+			}
+		}
+		return parts;
+	}
+	if (message.type === "user") {
+		const content: unknown = message.message?.content;
+		if (!Array.isArray(content)) return parts;
+		for (const block of content) {
+			if (!isRecord(block)) continue;
+			if (
+				block.type === "tool_result" &&
+				typeof block.tool_use_id === "string" &&
+				block.tool_use_id.length > 0
+			) {
+				parts.push({
+					kind: "tool_result",
+					callId: block.tool_use_id,
+					output: formatToolResultContent(block.content),
+					isError: Boolean(block.is_error),
+				});
+			}
+		}
+	}
+	return parts;
+}
+
+export function extractSdkSessionId(message: SDKMessage): string | undefined {
+	if (
+		"session_id" in message &&
+		typeof message.session_id === "string" &&
+		message.session_id.length > 0
+	) {
+		return message.session_id;
+	}
+	return undefined;
+}
+
 export function createClaudeRuntime(deps: {
 	readonly skillsDir: string;
+	readonly executablePath?: string;
 }): RuntimeAdapter {
 	return {
 		async run(session, signal) {
@@ -41,12 +119,19 @@ export function createClaudeRuntime(deps: {
 			signal.addEventListener("abort", abort, { once: true });
 			try {
 				signal.throwIfAborted();
-				const plugin = await copySkillsIntoRunPlugin(session, deps.skillsDir);
+				const plugin = await copySkillsIntoPlugin(
+					session.minion.profile.skills,
+					session.scratch,
+					deps.skillsDir,
+				);
 				const messages = query({
 					prompt: session.brief,
-					options: options(session, plugin, abortController),
+					options: runOptions(session, plugin, abortController, deps),
 				});
 				for await (const message of messages) {
+					for (const part of extractSdkParts(message)) {
+						session.onPart?.(part);
+					}
 					if (message.type === "result") return toEnd(message);
 				}
 				return {
@@ -62,17 +147,75 @@ export function createClaudeRuntime(deps: {
 				signal.removeEventListener("abort", abort);
 			}
 		},
+
+		async chat(turn, signal): Promise<ChatTurnEnd> {
+			const abortController = new AbortController();
+			const abort = () => abortController.abort(signal.reason);
+			signal.addEventListener("abort", abort, { once: true });
+			let sessionId = turn.resumeSessionId;
+			let reportedSessionId = turn.resumeSessionId;
+			try {
+				signal.throwIfAborted();
+				await mkdir(turn.cwd, { recursive: true });
+				await mkdir(join(turn.scratch, "claude"), { recursive: true });
+				const plugin = await copySkillsIntoPlugin(
+					turn.skills,
+					turn.scratch,
+					deps.skillsDir,
+				);
+				const messages = query({
+					prompt: turn.prompt,
+					options: chatOptions(turn, plugin, abortController, deps),
+				});
+				for await (const message of messages) {
+					const observed = extractSdkSessionId(message);
+					if (observed !== undefined) {
+						sessionId = observed;
+						if (observed !== reportedSessionId) {
+							reportedSessionId = observed;
+							turn.onSessionId?.(observed);
+						}
+					}
+					for (const part of extractSdkParts(message)) {
+						turn.onPart?.(part);
+					}
+					if (message.type === "result") {
+						return {
+							...toEnd(message),
+							...(sessionId === undefined ? {} : { sessionId }),
+						};
+					}
+				}
+				return {
+					kind: "failed",
+					message: "the agent stopped without a result",
+					...(sessionId === undefined ? {} : { sessionId }),
+				};
+			} catch (error) {
+				return {
+					kind: "failed",
+					message: error instanceof Error ? error.message : String(error),
+					...(sessionId === undefined ? {} : { sessionId }),
+				};
+			} finally {
+				signal.removeEventListener("abort", abort);
+			}
+		},
 	};
 }
 
-function options(
+function runOptions(
 	session: Session,
 	plugin: string | undefined,
 	abortController: AbortController,
+	deps: { readonly executablePath?: string },
 ): Options {
 	const { profile } = session.minion;
 	return {
 		cwd: session.cwd,
+		...(deps.executablePath === undefined
+			? {}
+			: { pathToClaudeCodeExecutable: deps.executablePath }),
 		systemPrompt: {
 			type: "preset",
 			preset: "claude_code",
@@ -90,28 +233,70 @@ function options(
 		],
 		disallowedTools,
 		maxTurns: 100,
-		env: agentEnv(session),
+		env: agentEnv(session.scratch, session.gitEnv),
 		abortController,
 	};
 }
 
-function agentEnv(session: Session): Record<string, string | undefined> {
+function chatOptions(
+	turn: ChatTurn,
+	plugin: string | undefined,
+	abortController: AbortController,
+	deps: { readonly executablePath?: string },
+): Options {
+	return {
+		cwd: turn.cwd,
+		...(turn.resumeSessionId === undefined
+			? {}
+			: { resume: turn.resumeSessionId }),
+		...(deps.executablePath === undefined
+			? {}
+			: { pathToClaudeCodeExecutable: deps.executablePath }),
+		systemPrompt: turn.systemPrompt
+			? {
+					type: "preset",
+					preset: "claude_code",
+					append: turn.systemPrompt,
+				}
+			: { type: "preset", preset: "claude_code" },
+		settingSources: [],
+		strictMcpConfig: true,
+		mcpServers: { ...turn.mcpServers },
+		plugins: plugin === undefined ? [] : [{ type: "local", path: plugin }],
+		skills: turn.skills.map((ref) => `${pluginName}:${ref}`),
+		permissionMode: "acceptEdits",
+		allowedTools: [
+			...allowedTools,
+			...Object.keys(turn.mcpServers).map((name) => `mcp__${name}`),
+		],
+		disallowedTools,
+		maxTurns: 100,
+		env: agentEnv(turn.scratch),
+		abortController,
+	};
+}
+
+function agentEnv(
+	scratch: string,
+	extra?: Readonly<Record<string, string>>,
+): Record<string, string | undefined> {
 	const { GITHUB_TOKEN: _github, GH_TOKEN: _gh, ...inherited } = process.env;
 	return {
 		...inherited,
-		...session.gitEnv,
-		CLAUDE_CONFIG_DIR: join(session.scratch, "claude"),
+		...extra,
+		CLAUDE_CONFIG_DIR: join(scratch, "claude"),
 		CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
 	};
 }
 
-async function copySkillsIntoRunPlugin(
-	session: Session,
+async function copySkillsIntoPlugin(
+	skills: readonly SkillRef[],
+	scratch: string,
 	skillsDir: string,
 ): Promise<string | undefined> {
-	const { skills } = session.minion.profile;
+	const root = join(scratch, "plugin");
+	await rm(root, { recursive: true, force: true });
 	if (skills.length === 0) return undefined;
-	const root = join(session.scratch, "plugin");
 	await mkdir(join(root, ".claude-plugin"), { recursive: true });
 	await writeFile(
 		join(root, ".claude-plugin", "plugin.json"),
@@ -159,4 +344,23 @@ function toEnd(result: SDKResultMessage): SessionEnd {
 		kind: "failed",
 		message: [result.subtype, ...result.errors].join(": "),
 	};
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function formatToolResultContent(content: unknown): string {
+	if (typeof content === "string") return content;
+	if (Array.isArray(content)) {
+		return content
+			.map((item) => {
+				if (typeof item === "string") return item;
+				if (isRecord(item) && typeof item.text === "string") return item.text;
+				return JSON.stringify(item);
+			})
+			.join("\n");
+	}
+	if (content === undefined || content === null) return "";
+	return JSON.stringify(content);
 }

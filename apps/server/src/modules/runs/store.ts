@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, eq } from "drizzle-orm";
+import { and, asc, desc, eq, sql } from "drizzle-orm";
 import type { Database, Reader } from "../../db.ts";
 import type { ServerEvent } from "../../events.ts";
 import { ApiError, notFound } from "../../http.ts";
@@ -13,12 +13,16 @@ import {
 	RunId,
 	type RunState,
 	runBranch,
+	type StoredTranscriptPart,
+	TranscriptPart,
 } from "./model.ts";
 import { createRuntime, type RuntimeConfig, type Session } from "./runtime.ts";
-import { runs } from "./schema.ts";
+import { runParts, runs } from "./schema.ts";
 import { createWorktrees, type Worktree, type Worktrees } from "./worktrees.ts";
 
 export interface Runs {
+	/** Ordered newest `startedAt` first. */
+	list(): Run[];
 	/**
 	 * Checks the project, that the project has the repo by its key, and the minion, and throws `not_found` for a missing one.
 	 * Commits the run as `running`, starts the minion in the background, and returns at once.
@@ -26,6 +30,10 @@ export interface Runs {
 	start(input: NewRun): Run;
 	/** Throws `not_found` for a missing run. */
 	get(id: RunId): Run;
+	/** Persisted transcript parts in order. Throws `not_found` for a missing run. */
+	parts(id: RunId): StoredTranscriptPart[];
+	/** Cancels a running run with reason `cancelled`. Throws `not_found` for a missing run or `conflict` if already ended. */
+	cancel(id: RunId): Run;
 	/**
 	 * Fails every run that a previous process left `running`, with the reason `interrupted`. Idempotent.
 	 * It is the only writer of `interrupted`, and the server calls it once, after it listens.
@@ -39,6 +47,8 @@ export interface Runs {
 }
 
 type Ended = Exclude<RunState, { kind: "running" }>;
+
+const rowid = sql`rowid`;
 
 export function createRuns(deps: {
 	readonly db: Database;
@@ -80,7 +90,7 @@ export function createRuns(deps: {
 
 	const drive = async (
 		run: Run,
-		session: Omit<Session, "cwd" | "branch" | "scratch" | "gitEnv">,
+		session: Omit<Session, "cwd" | "branch" | "scratch" | "gitEnv" | "onPart">,
 		signal: AbortSignal,
 	): Promise<Ended | undefined> => {
 		const failed = (reason: RunFailure, message: string): Ended => ({
@@ -104,6 +114,22 @@ export function createRuns(deps: {
 				branch: worktree.branch,
 				scratch: worktree.scratch,
 				gitEnv: worktree.env,
+				onPart: (part) => {
+					if (signal.aborted) return;
+					db.commit((tx) => {
+						tx.insert(runParts)
+							.values({
+								runId: run.id,
+								part,
+								at: new Date().toISOString(),
+							})
+							.run();
+						return {
+							value: undefined,
+							events: [{ type: "run.part", runId: run.id, part }],
+						};
+					});
+				},
 			},
 			signal,
 		);
@@ -119,6 +145,15 @@ export function createRuns(deps: {
 	};
 
 	return {
+		list() {
+			return db.read
+				.select()
+				.from(runs)
+				.orderBy(desc(runs.startedAt), desc(rowid))
+				.all()
+				.map((row) => toRun(row, worktrees));
+		},
+
 		start(input) {
 			if (closing !== undefined) throw new Error("the runs store is closed");
 			const project = projects.get(input.projectId);
@@ -175,6 +210,54 @@ export function createRuns(deps: {
 		},
 
 		get,
+
+		parts(id) {
+			requireRun(db.read, id);
+			return db.read
+				.select()
+				.from(runParts)
+				.where(eq(runParts.runId, id))
+				.orderBy(asc(runParts.id))
+				.all()
+				.map((row) => ({
+					id: row.id,
+					part: TranscriptPart.parse(row.part),
+					at: row.at,
+				}));
+		},
+
+		cancel(id) {
+			const row = requireRun(db.read, id);
+			if (row.state !== "running") {
+				throw new ApiError({
+					code: "conflict",
+					message: "run has already ended",
+				});
+			}
+			live.get(id)?.controller.abort();
+			const updated = db.commit((tx) => {
+				const { changes } = tx
+					.update(runs)
+					.set(
+						endColumns({
+							kind: "failed",
+							reason: "cancelled",
+							message: "cancelled by user",
+							at: new Date().toISOString(),
+						}),
+					)
+					.where(and(eq(runs.id, id), eq(runs.state, "running")))
+					.run();
+				return { value: changes, events: changes > 0 ? changed(id) : [] };
+			});
+			if (updated === 0) {
+				throw new ApiError({
+					code: "conflict",
+					message: "run has already ended",
+				});
+			}
+			return get(id);
+		},
 
 		recover() {
 			db.commit((tx) => {
