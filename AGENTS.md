@@ -15,7 +15,7 @@ Honeypot is an agentic software factory. Work arrives as GitHub issues labeled `
 - The dev servers listen on `127.0.0.1`: the web app on 5173, the server on 4317, the prototype on 5190, and Storybook on 6006. `HONEYPOT_DEV_HOST` changes the address that the web app, the prototype, and Storybook listen on, and the dev container sets it to `0.0.0.0`.
 - pnpm refuses package versions published less than 7 days ago (`minimumReleaseAge` in `pnpm-workspace.yaml`). Do not lower or bypass it. When an install refuses the latest version, pick the newest version that is old enough.
 - Tests and browser tests answer GitHub from `apps/server/test/github-stub.ts`. Only `pnpm dev` talks to the real GitHub API, with `GITHUB_TOKEN` or the `gh` login.
-- Tests and browser tests run minions with the stub runtime and clone from the local bare repos that the GitHub stub seeds. Only `pnpm dev` runs the Claude Agent SDK, with `ANTHROPIC_API_KEY`.
+- Tests and browser tests run minions with the stub runtime and clone from the local bare repos that the GitHub stub seeds. Only `pnpm dev` runs the Claude Agent SDK, with `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, or the machine's Claude Code login.
 
 ## Server rules
 
