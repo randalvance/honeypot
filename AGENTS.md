@@ -9,10 +9,11 @@ Honeypot is an agentic software factory. Work arrives as GitHub issues labeled `
 
 ## Environment
 
-- Run every command inside the dev container, through the devcontainer CLI on the active Docker context. Start the container with `scripts/devcontainer.sh up`, then run each command as `scripts/devcontainer.sh <command>`, such as `scripts/devcontainer.sh pnpm test` or `scripts/devcontainer.sh git commit`. Only `scripts/devcontainer.sh` itself and Docker housekeeping run on the host.
-- `scripts/devcontainer.sh` passes in `GITHUB_TOKEN` (or the host's `gh` login) and your git name and email, so `gh`, `git commit`, and `git push` work inside the container.
-- The container keeps its own `node_modules` and pnpm store in Docker volumes, so the host's `node_modules` stays untouched. After a lockfile change, run `scripts/devcontainer.sh pnpm install`.
-- pnpm refuses package versions published less than 7 days ago (`minimumReleaseAge`). When an install refuses the latest version, pick the newest version that is old enough.
+- Run every command on the host, from the repo root: `pnpm install` once, then commands such as `pnpm dev` or `pnpm test`. The host needs Node 22.22 or later, `git`, and the pnpm that `packageManager` in `package.json` pins, which `corepack enable pnpm` provides.
+- After a lockfile change, run `pnpm install`.
+- The dev container is optional. `scripts/devcontainer.sh up` starts it and `scripts/devcontainer.sh <command>` runs a command in it. It keeps its own `node_modules` in Docker volumes. The README's "Dev container (optional)" section has the details.
+- The dev servers listen on `127.0.0.1`: the web app on 5173, the server on 4317, the prototype on 5190, and Storybook on 6006. `HONEYPOT_DEV_HOST` changes the address that the web app, the prototype, and Storybook listen on, and the dev container sets it to `0.0.0.0`.
+- pnpm refuses package versions published less than 7 days ago (`minimumReleaseAge` in `pnpm-workspace.yaml`). Do not lower or bypass it. When an install refuses the latest version, pick the newest version that is old enough.
 - Tests and browser tests answer GitHub from `apps/server/test/github-stub.ts`. Only `pnpm dev` talks to the real GitHub API, with `GITHUB_TOKEN` or the `gh` login.
 - Tests and browser tests run minions with the stub runtime and clone from the local bare repos that the GitHub stub seeds. Only `pnpm dev` runs the Claude Agent SDK, with `ANTHROPIC_API_KEY`.
 
@@ -26,7 +27,7 @@ Honeypot is an agentic software factory. Work arrives as GitHub issues labeled `
 
 ## Design and UI rules
 
-- `apps/web` and `apps/prototype` import every component, the themes, and the stylesheet from `@primepaw/ui` in `libs/ui`. Neither app has a `components.json`. To add a shadcn component, run `scripts/devcontainer.sh pnpm exec shadcn add <name> --cwd libs/ui`, then change its `cn` import to `@ui/lib/utils`.
+- `apps/web` and `apps/prototype` import every component, the themes, and the stylesheet from `@primepaw/ui` in `libs/ui`. Neither app has a `components.json`. To add a shadcn component, run `pnpm exec shadcn add <name> --cwd libs/ui`, then change its `cn` import to `@ui/lib/utils`.
 - The library holds atomic parts only. A library component takes plain values and callbacks and knows no domain concept, such as a run, a minion, or a thread. A component that composes parts around a domain concept lives in the app that uses it.
 - Inside the library, import with the `@ui/*` alias. Export each new component from `libs/ui/src/index.ts` and put a `*.stories.tsx` next to it, with a `play` function when a person interacts with it. [`libs/ui/README.md`](libs/ui/README.md) has the details.
 - Every story is a test. It renders, runs its `play` function, and passes axe in each of the five themes. When axe fails, fix the component, the story, or the theme token. Do not switch the rule off.
@@ -40,7 +41,7 @@ Honeypot is an agentic software factory. Work arrives as GitHub issues labeled `
 - A test drives the code through its public API (HTTP, the event stream, or the UI) and asserts what a user can observe. Server tests start a real server with `startFresh` from `test/support.ts` on a temp database.
 - Before you keep a new test, break the behavior it covers, watch it fail, and restore the code.
 - The browser tests in `e2e/` start and restart the real server process through the fixture in `e2e/fixtures.ts`. Vite runs on port 5273 and the server on 4417, so they can run beside `pnpm dev`.
-- `pnpm test` also runs the library's stories and the prototype's Playwright tests in `apps/prototype/e2e/`. Both run in headless Chromium, which the dev container installs.
+- `pnpm test` also runs the library's stories and the prototype's Playwright tests in `apps/prototype/e2e/`. Both run in headless Chromium, which `pnpm exec playwright install chromium` installs.
 
 ## Code and changes
 

@@ -13,7 +13,7 @@ export interface Worktree {
 	readonly scratch: string;
 	/**
 	 * The minion as author and committer, with the email `<minionId>@minions.honeypot.invalid`,
-	 * and `commit.gpgsign=false`. Git prefers these variables over the developer identity that the dev container exports.
+	 * and `commit.gpgsign=false`. Git prefers these variables over the developer's own git identity.
 	 */
 	readonly env: Readonly<Record<string, string>>;
 	/**

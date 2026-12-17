@@ -6,12 +6,12 @@ The prototype is a Vite and React app. It imports every component, the themes, a
 
 ## Run it
 
-Run these inside the dev container, as the root `AGENTS.md` says:
+Run these from the repo root:
 
 ```bash
-scripts/devcontainer.sh pnpm prototype                               # http://localhost:5180
-scripts/devcontainer.sh pnpm nx run @primepaw/prototype:typecheck
-scripts/devcontainer.sh pnpm nx run @primepaw/prototype:test         # builds, then runs e2e/ in five themes
+pnpm prototype                               # http://localhost:5190
+pnpm nx run @primepaw/prototype:typecheck
+pnpm nx run @primepaw/prototype:test         # builds, then runs e2e/ in five themes
 ```
 
 ## Mock every piece of data

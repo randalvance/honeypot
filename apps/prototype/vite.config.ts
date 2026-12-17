@@ -18,5 +18,9 @@ export default defineConfig({
 			},
 		],
 	},
-	server: { host: "0.0.0.0", port: 5180, strictPort: true },
+	server: {
+		host: process.env.HONEYPOT_DEV_HOST ?? "127.0.0.1",
+		port: 5190,
+		strictPort: true,
+	},
 });

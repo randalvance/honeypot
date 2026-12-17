@@ -33,7 +33,7 @@ The runs module calls one interface, `RuntimeAdapter`, and owns everything aroun
 
 ## Consequences
 
-- The tests and the browser tests never start a Claude Code process. `claude.ts` runs only under `pnpm dev`, which needs either `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN`. `.devcontainer/devcontainer.json` passes both variables in from the host. Set `HONEYPOT_CLAUDE_PATH` to point the SDK at a custom Claude Code binary.
+- The tests and the browser tests never start a Claude Code process. `claude.ts` runs only under `pnpm dev`, which needs either `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN`. The server reads them from the shell that starts it, and the optional dev container passes both in from the host. Set `HONEYPOT_CLAUDE_PATH` to point the SDK at a custom Claude Code binary.
 - `pnpm test` needs `git` on the `PATH`.
 - Worktrees, run branches, and bare clones stay on disk after a run ends. Cleanup is a later decision.
 - Runs never push. A later epic pushes the run's branch and opens a pull request.
