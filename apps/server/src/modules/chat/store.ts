@@ -96,9 +96,9 @@ export function createChats(deps: {
 			profile = agents.companion().profile;
 		} else {
 			try {
-				const minion = agents.getMinion(chat.agent.minionId);
-				profile = minion.profile;
-				memory = minion.memory;
+				const agent = agents.getAgent(chat.agent.agentId);
+				profile = agent.profile;
+				memory = agent.memory;
 			} catch (error) {
 				if (
 					!(error instanceof ApiError && error.body.error.code === "not_found")
@@ -357,9 +357,9 @@ export function createChats(deps: {
 				}
 			}
 			let agent: ChatAgent;
-			if (input.agent.kind === "minion") {
-				const minion = agents.getMinion(input.agent.minionId);
-				agent = { kind: "minion", minionId: minion.id, name: minion.name };
+			if (input.agent.kind === "agent") {
+				const { id, name } = agents.getAgent(input.agent.agentId);
+				agent = { kind: "agent", agentId: id, name };
 			} else {
 				agent = { kind: "companion" };
 			}
@@ -374,8 +374,8 @@ export function createChats(deps: {
 						id,
 						title: chatTitle(input.message),
 						agentKind: agent.kind,
-						minionId: agent.kind === "minion" ? agent.minionId : null,
-						minionName: agent.kind === "minion" ? agent.name : null,
+						agentId: agent.kind === "agent" ? agent.agentId : null,
+						agentName: agent.kind === "agent" ? agent.name : null,
 						projectId: input.projectId ?? null,
 						repoKind: repo?.kind ?? null,
 						repoKey: repo ? repoKey(repo) : null,
@@ -547,10 +547,8 @@ function chatTitle(message: string): string {
 
 function toChat(row: typeof chats.$inferSelect): Chat {
 	const agent: ChatAgent =
-		row.agentKind === "minion" &&
-		row.minionId !== null &&
-		row.minionName !== null
-			? { kind: "minion", minionId: row.minionId, name: row.minionName }
+		row.agentKind === "agent" && row.agentId !== null && row.agentName !== null
+			? { kind: "agent", agentId: row.agentId, name: row.agentName }
 			: { kind: "companion" };
 	const repo =
 		row.repoKind !== null &&

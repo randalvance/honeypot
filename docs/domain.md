@@ -7,34 +7,34 @@ This page defines the words Honeypot uses and the data shape behind each one. Co
 | Term | Meaning |
 | --- | --- |
 | Dark factory | The whole Honeypot system. It turns tasks into software work that agents do. |
-| Companion | The main agent. Every command enters through the companion. It picks a playbook for a task and delegates the work to minions through a workflow. |
-| Minion | A worker agent. Each minion has its own system prompt, skills, MCP servers, and memory. |
-| Agent profile | The configuration an agent runs with. It holds a system prompt, skills, and MCP servers. The companion and every minion have one. |
+| Companion | The one every command enters through. It picks a playbook for a task and delegates the work to agents through a workflow. The companion is not an agent. |
+| Agent | A worker that the companion delegates to. Each agent has its own system prompt, skills, MCP servers, and memory. |
+| Agent profile | The configuration the companion or an agent runs with. It holds a system prompt, skills, and MCP servers. The companion and every agent have one. |
 | Skills library | The folder on the server's disk that holds the skills a profile can list. Each skill is an Agent Skills folder with a `SKILL.md`, and a profile names it by its folder name. |
-| Memory note | One markdown note in a minion's memory. A minion reads its notes at the start of a run and can append to them. The companion has no memory. |
+| Memory note | One markdown note in an agent's memory. An agent reads its notes at the start of a run and can append to them. The companion has no memory. |
 | Project | The owner of a body of work. A project has one or more repos and context. |
 | Repo | A Git repo that a project works in. It is a GitHub repo or a local repo. |
 | Local repo | A Git repo in a folder on the server's disk. Honeypot reads it and never writes to it. |
 | Repo key | One repo's identity: `owner/name` for a GitHub repo and the folder's path for a local repo. |
 | Repo source | What a person types to name a repo: `owner/name`, a GitHub URL, or an absolute folder path. |
 | Repo inspection | What Honeypot reads about a repo source before it is added: the repo it names, the projects that already have it, and a local repo's uncommitted changes. It writes nothing. |
-| Artifact | A file, link, or note that a minion produces in a run. A handoff carries it to the next minion. Artifacts arrive with workflows. |
+| Artifact | A file, link, or note that an agent produces in a run. A handoff carries it to the next agent. Artifacts arrive with workflows. |
 | Context | Standing knowledge about a project, such as conventions and architecture notes. Every agent that works on the project receives it. |
 | Task | One piece of software work in a project. A task can mirror a GitHub issue. |
-| Playbook | A strategy for one kind of task. It names the tasks it fits, the workflow that runs them, and the brief each step's minion receives. |
-| Workflow | How work moves between minions. It lists the steps, the minion at each step, and the allowed transitions between steps. |
-| Step | One step in a workflow. One minion staffs it. |
-| Outcome | The label a minion reports when it finishes a step, such as `approved` or `changes_requested`. The outcome selects the next transition. |
+| Playbook | A strategy for one kind of task. It names the tasks it fits, the workflow that runs them, and the brief each step's agent receives. |
+| Workflow | How work moves between agents. It lists the steps, the agent at each step, and the allowed transitions between steps. |
+| Step | One step in a workflow. One agent staffs it. |
+| Outcome | The label an agent reports when it finishes a step, such as `approved` or `changes_requested`. The outcome selects the next transition. |
 | Transition | An allowed move from one step to the next step, or to the end of the run, for one outcome. |
-| Run | One execution of work in a project repo, in its own git worktree and branch. Until workflows arrive, a run is one minion working one brief. The workflows epic makes a run execute a workflow for one task. |
-| Brief | The instructions a minion receives for one run, such as "add a line to the README". |
-| Runtime adapter | The part of Honeypot that runs a minion or chat agent. The Claude Agent SDK is the first one. The tests use a stub that appends the brief to the README and echoes chat turns. |
+| Run | One execution of work in a project repo, in its own git worktree and branch. Until workflows arrive, a run is one agent working one brief. The workflows epic makes a run execute a workflow for one task. |
+| Brief | The instructions an agent receives for one run, such as "add a line to the README". |
+| Runtime adapter | The part of Honeypot that runs an agent for a run or a chat turn. The Claude Agent SDK is the first one. The tests use a stub that appends the brief to the README and echoes chat turns. |
 | Transcript part | One structured output item from an agent turn. It is a text block, a reasoning block, a tool call, or a tool result. Both runs and chat messages record transcript parts. |
-| Chat | A multi-turn conversation with the companion or a minion. A chat may attach a project and a repo, and it resumes its Claude session across turns. |
+| Chat | A multi-turn conversation with the companion or an agent. A chat may attach a project and a repo, and it resumes its Claude session across turns. |
 | Chat message | One user prompt or assistant reply inside a chat. Each message holds ordered transcript parts and a status. |
-| Handoff | A recorded transition inside a run. It carries the artifacts from one minion to the next. Handoffs arrive with workflows. |
+| Handoff | A recorded transition inside a run. It carries the artifacts from one agent to the next. Handoffs arrive with workflows. |
 | Board | The kanban view of tasks. It can sync with a GitHub Projects board. |
-| Factory view | The live view of runs. It shows each minion at work and each handoff to the next step. |
+| Factory view | The live view of runs. It shows each agent at work and each handoff to the next step. |
 
 ## Data shape
 
@@ -46,7 +46,7 @@ type Brand<T, B extends string> = T & { readonly __brand: B };
 type ProjectId = Brand<string, "ProjectId">;
 type ArtifactId = Brand<string, "ArtifactId">;
 type ContextId = Brand<string, "ContextId">;
-type MinionId = Brand<string, "MinionId">;
+type AgentId = Brand<string, "AgentId">;
 type MemoryNoteId = Brand<string, "MemoryNoteId">;
 type SkillRef = Brand<string, "SkillRef">;
 type WorkflowId = Brand<string, "WorkflowId">;
@@ -103,8 +103,8 @@ interface Companion {
 	profile: AgentProfile;
 }
 
-interface Minion {
-	id: MinionId;
+interface Agent {
+	id: AgentId;
 	name: string;
 	profile: AgentProfile;
 	memory: MemoryNote[];
@@ -121,7 +121,7 @@ type End = "done" | "failed";
 
 interface Step {
 	id: StepId;
-	minion: MinionId;
+	agent: AgentId;
 }
 
 interface Transition {
@@ -181,7 +181,7 @@ interface Run {
 	id: RunId;
 	projectId: ProjectId;
 	repo: RepoRef;
-	minion: Pick<Minion, "id" | "name">;
+	agent: Pick<Agent, "id" | "name">;
 	brief: string;
 	branch: string;
 	worktree: string;
@@ -191,7 +191,7 @@ interface Run {
 
 type ChatAgent =
 	| { kind: "companion" }
-	| { kind: "minion"; minionId: MinionId; name: string };
+	| { kind: "agent"; agentId: AgentId; name: string };
 
 type ChatStatus = "idle" | "running" | "failed";
 type ChatMessageStatus = "streaming" | "done" | "error" | "stopped";
@@ -227,7 +227,7 @@ interface Handoff {
 }
 ```
 
-A run copies its repo and its minion's name when it starts, so it reads the same after the minion is renamed or deleted. Its branch is `honeypot/run-<id>`. `head` is the branch's tip after Honeypot's commit. `workspace_failed` means Honeypot could not clone, add the worktree, or commit. `agent_failed` means the minion's agent ended with an error. `interrupted` means the server stopped during the run. `cancelled` means a caller stopped the run before it finished. When workflows arrive, a run gains `taskId`, `playbookId`, `workflowId`, the current `step`, and its `handoffs`.
+A run copies its repo and its agent's name when it starts, so it reads the same after the agent is renamed or deleted. Its branch is `honeypot/run-<id>`. `head` is the branch's tip after Honeypot's commit. `workspace_failed` means Honeypot could not clone, add the worktree, or commit. `agent_failed` means the agent ended with an error. `interrupted` means the server stopped during the run. `cancelled` means a caller stopped the run before it finished. When workflows arrive, a run gains `taskId`, `playbookId`, `workflowId`, the current `step`, and its `handoffs`.
 
 A chat stores its agent snapshot, optional project and repo, and `claudeSessionId` once the runtime reports one. Follow-up turns pass that session id back to the runtime to continue the same conversation. Each assistant message accumulates `TranscriptPart` entries as the runtime streams them.
 
@@ -240,7 +240,7 @@ A `SkillRef` is the name of a folder directly under the skills library. `mcpServ
 - A project has at least one repo, and each repo at most once by its key.
 - A local repo is a folder in a Git repo with at least one commit and a branch checked out. Honeypot refuses any other folder when it is added.
 - A profile lists a skill at most once, and only a skill whose folder in the skills library holds a `SKILL.md`.
-- Minion names are unique ignoring case. Within one minion, memory note names are unique ignoring case.
+- Agent names are unique ignoring case. Within one agent, memory note names are unique ignoring case.
 - A workflow's entry step and every transition endpoint exist in `steps`.
 - Every step has at least one outgoing transition, and every step is reachable from the entry step.
 - A workflow has at most one transition for each pair of step and outcome.
@@ -249,7 +249,7 @@ A `SkillRef` is the name of a folder directly under the skills library. `mcpServ
 - Each run works in its own git worktree and branch. Two runs never share a checkout.
 - A run starts `running` and ends `succeeded` or `failed` once. An ended run never changes.
 - A run that is `running` when the server stops ends `failed` with the reason `interrupted` when the server starts again.
-- When the minion's agent finishes, Honeypot commits whatever the minion left uncommitted, as one commit on the run's branch. A failed run commits nothing, and its worktree keeps the changes.
+- When the agent finishes, Honeypot commits whatever it left uncommitted, as one commit on the run's branch. A failed run commits nothing, and its worktree keeps the changes.
 - A run never pushes, and it never changes the repo's default branch.
 - A run on a local repo fetches the folder's default branch into Honeypot's own clone, so it starts from the last commit and never sees uncommitted changes. Honeypot never writes to the folder.
 - A chat runs at most one turn at a time. Sending a message while the chat is `running` fails with a conflict error.

@@ -15,7 +15,7 @@ Honeypot is an agentic software factory. Work arrives as GitHub issues labeled `
 - The dev servers listen on `127.0.0.1`: the web app on 5173, the server on 4317, the prototype on 5190, and Storybook on 6006. `HONEYPOT_DEV_HOST` changes the address that the web app, the prototype, and Storybook listen on, and the dev container sets it to `0.0.0.0`.
 - pnpm refuses package versions published less than 7 days ago (`minimumReleaseAge` in `pnpm-workspace.yaml`). Do not lower or bypass it. When an install refuses the latest version, pick the newest version that is old enough.
 - Tests and browser tests answer GitHub from `apps/server/test/github-stub.ts`. Only `pnpm dev` talks to the real GitHub API, with `GITHUB_TOKEN` or the `gh` login.
-- Tests and browser tests run minions with the stub runtime and clone from the local bare repos that the GitHub stub seeds. Only `pnpm dev` runs the Claude Agent SDK, with `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, or the machine's Claude Code login.
+- Tests and browser tests run agents with the stub runtime and clone from the local bare repos that the GitHub stub seeds. Only `pnpm dev` runs the Claude Agent SDK, with `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, or the machine's Claude Code login.
 
 ## Server rules
 
@@ -28,7 +28,7 @@ Honeypot is an agentic software factory. Work arrives as GitHub issues labeled `
 ## Design and UI rules
 
 - `apps/web` and `apps/prototype` import every component, the themes, and the stylesheet from `@primepaw/ui` in `libs/ui`. Neither app has a `components.json`. To add a shadcn component, run `pnpm exec shadcn add <name> --cwd libs/ui`, then change its `cn` import to `@ui/lib/utils`.
-- The library holds atomic parts only. A library component takes plain values and callbacks and knows no domain concept, such as a run, a minion, or a thread. A component that composes parts around a domain concept lives in the app that uses it.
+- The library holds atomic parts only. A library component takes plain values and callbacks and knows no domain concept, such as a run, an agent, or a thread. A component that composes parts around a domain concept lives in the app that uses it.
 - Inside the library, import with the `@ui/*` alias. Export each new component from `libs/ui/src/index.ts` and put a `*.stories.tsx` next to it, with a `play` function when a person interacts with it. [`libs/ui/README.md`](libs/ui/README.md) has the details.
 - Every story is a test. It renders, runs its `play` function, and passes axe in each of the five themes. When axe fails, fix the component, the story, or the theme token. Do not switch the rule off.
 - `apps/prototype` is for design only. It mocks every piece of data in `apps/prototype/src/data/` and never calls the server or a real service. Design a new screen there first, then build it in `apps/web`. Add each new prototype route to `apps/prototype/e2e/pages.a11y.spec.ts`.

@@ -1,5 +1,5 @@
 import type {
-	MinionId,
+	AgentId,
 	ProjectId,
 	RepoKey,
 	Run,
@@ -78,10 +78,10 @@ function StartRunForm() {
 	const navigate = useNavigate();
 	const queryClient = useQueryClient();
 	const projects = useQuery(projectQueries.list());
-	const minions = useQuery(agentQueries.minions.list());
+	const agents = useQuery(agentQueries.agents.list());
 	const [projectId, setProjectId] = useState("");
 	const [repo, setRepo] = useState("");
-	const [minionId, setMinionId] = useState("");
+	const [agentId, setAgentId] = useState("");
 	const [brief, setBrief] = useState("");
 
 	const effectiveProjectId = projectId || projects.data?.[0]?.id || "";
@@ -94,7 +94,7 @@ function StartRunForm() {
 		: repos[0]
 			? repoKey(repos[0])
 			: "";
-	const effectiveMinionId = minionId || minions.data?.[0]?.id || "";
+	const effectiveAgentId = agentId || agents.data?.[0]?.id || "";
 
 	const startRun = useMutation({
 		mutationFn: async () =>
@@ -103,7 +103,7 @@ function StartRunForm() {
 					client.api.runs.$post({
 						json: {
 							projectId: effectiveProjectId as ProjectId,
-							minionId: effectiveMinionId as MinionId,
+							agentId: effectiveAgentId as AgentId,
 							repo: effectiveRepo as RepoKey,
 							brief: brief.trim(),
 						},
@@ -123,7 +123,7 @@ function StartRunForm() {
 		if (
 			!effectiveProjectId ||
 			!effectiveRepo ||
-			!effectiveMinionId ||
+			!effectiveAgentId ||
 			!brief.trim()
 		) {
 			return;
@@ -182,20 +182,20 @@ function StartRunForm() {
 				</NativeSelect>
 			</div>
 			<div className="flex flex-col gap-1">
-				<Label htmlFor="run-minion">Minion</Label>
+				<Label htmlFor="run-agent">Agent</Label>
 				<NativeSelect
-					id="run-minion"
+					id="run-agent"
 					size="sm"
 					className="w-full"
-					value={effectiveMinionId}
-					onChange={(event) => setMinionId(event.target.value)}
+					value={effectiveAgentId}
+					onChange={(event) => setAgentId(event.target.value)}
 				>
-					{!minions.data?.length && (
-						<NativeSelectOption value="">No minions</NativeSelectOption>
+					{!agents.data?.length && (
+						<NativeSelectOption value="">No agents</NativeSelectOption>
 					)}
-					{minions.data?.map((minion) => (
-						<NativeSelectOption key={minion.id} value={minion.id}>
-							{minion.name}
+					{agents.data?.map((agent) => (
+						<NativeSelectOption key={agent.id} value={agent.id}>
+							{agent.name}
 						</NativeSelectOption>
 					))}
 				</NativeSelect>
@@ -218,7 +218,7 @@ function StartRunForm() {
 					startRun.isPending ||
 					!effectiveProjectId ||
 					!effectiveRepo ||
-					!effectiveMinionId ||
+					!effectiveAgentId ||
 					!brief.trim()
 				}
 			>
@@ -236,7 +236,7 @@ function RunListItem({ run }: { run: Run }) {
 				className="flex flex-col gap-1 rounded-md px-2.5 py-2 text-sm transition-colors hover:bg-muted/60 aria-[current=page]:bg-muted"
 			>
 				<div className="flex items-center justify-between gap-2">
-					<span className="truncate font-medium">{run.minion.name}</span>
+					<span className="truncate font-medium">{run.agent.name}</span>
 					<Badge
 						variant={runStateVariant[run.state.kind]}
 						className="h-4 px-1.5 text-[10px]"
@@ -301,7 +301,7 @@ function RunDetailView({ runId }: { runId: RunId }) {
 				<div className="flex flex-wrap items-center justify-between gap-2">
 					<div className="flex flex-wrap items-center gap-2">
 						<h2 className="font-heading text-lg font-semibold">
-							{current.minion.name}
+							{current.agent.name}
 						</h2>
 						<Badge variant={runStateVariant[current.state.kind]}>
 							{current.state.kind}

@@ -1,4 +1,4 @@
-import type { MemoryNote, Minion } from "@honeypot/server/api";
+import type { Agent, MemoryNote } from "@honeypot/server/api";
 import { Button, Input, Textarea } from "@primepaw/ui";
 import { useMutation } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
@@ -6,38 +6,38 @@ import { Field } from "@/components/field";
 import { client, unwrap } from "@/lib/api";
 import { FormError } from "@/projects/form-error";
 
-const memoryApi = client.api.minions[":minionId"].memory;
+const memoryApi = client.api.agents[":agentId"].memory;
 
-export function MemoryNotes({ minion }: { minion?: Minion }) {
+export function MemoryNotes({ agent }: { agent?: Agent }) {
 	return (
 		<section className="flex flex-col gap-3">
 			<h3 className="font-heading text-lg font-semibold">Memory</h3>
 			<p className="text-sm text-muted-foreground">
-				Markdown notes the minion reads at the start of a run and can append to.
+				Markdown notes the agent reads at the start of a run and can append to.
 			</p>
-			{minion ? (
+			{agent ? (
 				<>
 					<ul aria-label="Memory notes" className="flex flex-col gap-2">
-						{minion.memory.map((note) => (
-							<NoteItem key={note.id} minion={minion} note={note} />
+						{agent.memory.map((note) => (
+							<NoteItem key={note.id} agent={agent} note={note} />
 						))}
 					</ul>
-					<NoteForm minion={minion} labelPrefix="Note" action="Add note" />
+					<NoteForm agent={agent} labelPrefix="Note" action="Add note" />
 				</>
 			) : (
-				<p className="text-sm">Save the minion to add notes.</p>
+				<p className="text-sm">Save the agent to add notes.</p>
 			)}
 		</section>
 	);
 }
 
-function NoteItem({ minion, note }: { minion: Minion; note: MemoryNote }) {
+function NoteItem({ agent, note }: { agent: Agent; note: MemoryNote }) {
 	const [editing, setEditing] = useState(false);
 	const remove = useMutation({
 		mutationFn: () =>
 			unwrap(
 				memoryApi[":noteId"].$delete({
-					param: { minionId: minion.id, noteId: note.id },
+					param: { agentId: agent.id, noteId: note.id },
 				}),
 			),
 	});
@@ -45,7 +45,7 @@ function NoteItem({ minion, note }: { minion: Minion; note: MemoryNote }) {
 		return (
 			<li className="rounded-lg border p-3">
 				<NoteForm
-					minion={minion}
+					agent={agent}
 					note={note}
 					labelPrefix={`Edit ${note.name}`}
 					action="Save note"
@@ -59,7 +59,7 @@ function NoteItem({ minion, note }: { minion: Minion; note: MemoryNote }) {
 			<div className="flex items-start justify-between gap-3">
 				<div>
 					<p className="font-mono text-sm">
-						memory/{minion.name.toLowerCase()}/{note.name}.md
+						memory/{agent.name.toLowerCase()}/{note.name}.md
 					</p>
 					<p className="text-sm text-muted-foreground">
 						written by you · {new Date(note.updatedAt).toLocaleString()}
@@ -92,13 +92,13 @@ function NoteItem({ minion, note }: { minion: Minion; note: MemoryNote }) {
 }
 
 function NoteForm(props: {
-	minion: Minion;
+	agent: Agent;
 	note?: MemoryNote;
 	labelPrefix: string;
 	action: string;
 	onDone?: () => void;
 }) {
-	const { minion, note, labelPrefix, action, onDone } = props;
+	const { agent, note, labelPrefix, action, onDone } = props;
 	const [name, setName] = useState(note?.name ?? "");
 	const [body, setBody] = useState(note?.body ?? "");
 	const save = useMutation({
@@ -106,13 +106,13 @@ function NoteForm(props: {
 			note
 				? unwrap(
 						memoryApi[":noteId"].$put({
-							param: { minionId: minion.id, noteId: note.id },
+							param: { agentId: agent.id, noteId: note.id },
 							json: { name, body },
 						}),
 					)
 				: unwrap(
 						memoryApi.$post({
-							param: { minionId: minion.id },
+							param: { agentId: agent.id },
 							json: { name, body },
 						}),
 					),

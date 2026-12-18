@@ -8,13 +8,13 @@ async function openAgents(page: Page) {
 	);
 }
 
-test("a minion with a system prompt, a skill, and a stdio server shows what was typed after a reload", async ({
+test("an agent with a system prompt, a skill, and a stdio server shows what was typed after a reload", async ({
 	page,
 }) => {
 	await openAgents(page);
-	await page.getByRole("link", { name: "New minion" }).click();
-	await expect(page).toHaveURL(/\/agents\/minions\/new$/);
-	await expect(page.getByText("Save the minion to add notes.")).toBeVisible();
+	await page.getByRole("link", { name: "New agent" }).click();
+	await expect(page).toHaveURL(/\/agents\/new$/);
+	await expect(page.getByText("Save the agent to add notes.")).toBeVisible();
 
 	const prompt =
 		"You implement one task in one git worktree.\nKeep commits small.";
@@ -37,8 +37,8 @@ test("a minion with a system prompt, a skill, and a stdio server shows what was 
 		.click();
 	await server.getByLabel("Environment variable 1 name").fill("GITHUB_TOKEN");
 	await server.getByLabel("Environment variable 1 value").fill("ghp_example");
-	await page.getByRole("button", { name: "Save minion" }).click();
-	await expect(page).toHaveURL(/\/agents\/minions\/[0-9a-f-]{36}$/);
+	await page.getByRole("button", { name: "Save agent" }).click();
+	await expect(page).toHaveURL(/\/agents\/[0-9a-f-]{36}$/);
 
 	await page.reload();
 	await expect(page.getByLabel("Name", { exact: true })).toHaveValue("Scout");
@@ -63,7 +63,7 @@ test("a minion with a system prompt, a skill, and a stdio server shows what was 
 	);
 	await expect(page.getByRole("group", { name: /^MCP server/ })).toHaveCount(1);
 	await expect(
-		page.getByRole("list", { name: "Minions" }).getByRole("listitem"),
+		page.getByRole("list", { name: "Agents" }).getByRole("listitem"),
 	).toHaveText(["Scout"]);
 
 	await page.getByLabel("Note name").fill("conventions");
@@ -74,9 +74,9 @@ test("a minion with a system prompt, a skill, and a stdio server shows what was 
 		page.getByRole("list", { name: "Memory notes" }).getByRole("listitem"),
 	).toHaveText([/memory\/scout\/conventions\.md.*written by you.*Use pnpm\./]);
 
-	await page.getByRole("button", { name: "Delete minion" }).click();
+	await page.getByRole("button", { name: "Delete agent" }).click();
 	await expect(page).toHaveURL(/\/agents$/);
-	await expect(page.getByText("No minions yet.")).toBeVisible();
+	await expect(page.getByText("No agents yet.")).toBeVisible();
 });
 
 test("saving a new system prompt keeps every MCP server entry exactly as stored", async ({
@@ -100,24 +100,24 @@ test("saving a new system prompt keeps every MCP server entry exactly as stored"
 			},
 		},
 	};
-	const created = await page.request.post("/api/minions", {
+	const created = await page.request.post("/api/agents", {
 		data: { name: "Scout", profile },
 	});
 	expect(created.status()).toBe(201);
-	const { minion } = await created.json();
+	const { agent } = await created.json();
 
-	await page.goto(`/agents/minions/${minion.id}`);
+	await page.goto(`/agents/${agent.id}`);
 	await page.getByLabel("System prompt").fill("New prompt.");
 	const saved = page.waitForResponse(
 		(response) =>
 			response.request().method() === "PUT" &&
-			response.url().endsWith(`/api/minions/${minion.id}`),
+			response.url().endsWith(`/api/agents/${agent.id}`),
 	);
-	await page.getByRole("button", { name: "Save minion" }).click();
+	await page.getByRole("button", { name: "Save agent" }).click();
 	expect((await saved).status()).toBe(200);
 
-	const read = await page.request.get(`/api/minions/${minion.id}`);
-	expect((await read.json()).minion.profile).toEqual({
+	const read = await page.request.get(`/api/agents/${agent.id}`);
+	expect((await read.json()).agent.profile).toEqual({
 		...profile,
 		systemPrompt: "New prompt.",
 	});
@@ -127,16 +127,16 @@ test("an http server with no url shows the server's message on its row and does 
 	page,
 }) => {
 	await openAgents(page);
-	await page.getByRole("link", { name: "New minion" }).click();
+	await page.getByRole("link", { name: "New agent" }).click();
 	await page.getByLabel("Name", { exact: true }).fill("Scout");
-	await page.getByRole("button", { name: "Save minion" }).click();
-	await expect(page).toHaveURL(/\/agents\/minions\/[0-9a-f-]{36}$/);
+	await page.getByRole("button", { name: "Save agent" }).click();
+	await expect(page).toHaveURL(/\/agents\/[0-9a-f-]{36}$/);
 
 	await page.getByRole("button", { name: "Add server" }).click();
 	const server = page.getByRole("group", { name: "MCP server 1" });
 	await server.getByLabel("Server name").fill("linear");
 	await server.getByLabel("Type").selectOption("http");
-	await page.getByRole("button", { name: "Save minion" }).click();
+	await page.getByRole("button", { name: "Save agent" }).click();
 	await expect(server.getByRole("alert")).toHaveText(
 		"mcpServers.linear.url is required for an http server.",
 	);
@@ -150,20 +150,20 @@ test("a second server named github shows a message on its row and does not save"
 	page,
 }) => {
 	await openAgents(page);
-	await page.getByRole("link", { name: "New minion" }).click();
+	await page.getByRole("link", { name: "New agent" }).click();
 	await page.getByLabel("Name", { exact: true }).fill("Scout");
 	await page.getByRole("button", { name: "Add server" }).click();
 	const first = page.getByRole("group", { name: "MCP server 1" });
 	await first.getByLabel("Server name").fill("github");
 	await first.getByLabel("Command").fill("npx");
-	await page.getByRole("button", { name: "Save minion" }).click();
-	await expect(page).toHaveURL(/\/agents\/minions\/[0-9a-f-]{36}$/);
+	await page.getByRole("button", { name: "Save agent" }).click();
+	await expect(page).toHaveURL(/\/agents\/[0-9a-f-]{36}$/);
 
 	await page.getByRole("button", { name: "Add server" }).click();
 	const second = page.getByRole("group", { name: "MCP server 2" });
 	await second.getByLabel("Server name").fill("github");
 	await second.getByLabel("Command").fill("uvx");
-	await page.getByRole("button", { name: "Save minion" }).click();
+	await page.getByRole("button", { name: "Save agent" }).click();
 	await expect(second.getByRole("alert")).toHaveText(
 		"mcpServers.github is already in this profile.",
 	);
@@ -179,7 +179,7 @@ test("a repeated environment variable shows a message on its row and does not sa
 	page,
 }) => {
 	await openAgents(page);
-	await page.getByRole("link", { name: "New minion" }).click();
+	await page.getByRole("link", { name: "New agent" }).click();
 	await page.getByLabel("Name", { exact: true }).fill("Scout");
 	await page.getByRole("button", { name: "Add server" }).click();
 	const server = page.getByRole("group", { name: "MCP server 1" });
@@ -194,16 +194,16 @@ test("a repeated environment variable shows a message on its row and does not sa
 		await row.getByLabel(/name$/).fill("TOKEN");
 		await row.getByLabel(/value$/).fill(value);
 	}
-	await page.getByRole("button", { name: "Save minion" }).click();
+	await page.getByRole("button", { name: "Save agent" }).click();
 	await expect(env.getByRole("listitem").nth(1).getByRole("alert")).toHaveText(
 		"mcpServers.github.env.TOKEN is already in this server.",
 	);
 	await expect(
 		env.getByRole("listitem").first().getByRole("alert"),
 	).toHaveCount(0);
-	await expect(page).toHaveURL(/\/agents\/minions\/new$/);
-	const minions = await page.request.get("/api/minions");
-	expect(await minions.json()).toEqual({ minions: [] });
+	await expect(page).toHaveURL(/\/agents\/new$/);
+	const agents = await page.request.get("/api/agents");
+	expect(await agents.json()).toEqual({ agents: [] });
 });
 
 test("the companion profile saves and shows on the companion card after a reload", async ({

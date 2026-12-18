@@ -7,14 +7,14 @@ import { FormError } from "@/projects/form-error";
 
 export function AgentsPage() {
 	const companion = useQuery(agentQueries.companion());
-	const minions = useQuery(agentQueries.minions.list());
+	const agents = useQuery(agentQueries.agents.list());
 	return (
 		<div className="flex gap-8">
 			<div className="flex w-80 shrink-0 flex-col gap-6">
 				<div className="flex items-center justify-between">
 					<h1 className="font-heading text-2xl font-semibold">Agents</h1>
 					<Button asChild>
-						<Link to="minions/new">New minion</Link>
+						<Link to="new">New agent</Link>
 					</Button>
 				</div>
 				<section
@@ -40,20 +40,20 @@ export function AgentsPage() {
 					</div>
 				</section>
 				<section className="flex flex-col gap-2">
-					<h2 className="font-heading text-lg font-semibold">Minions</h2>
-					<FormError error={minions.error} />
-					{minions.data?.length === 0 && (
-						<p className="text-muted-foreground">No minions yet.</p>
+					<h2 className="font-heading text-lg font-semibold">Agents</h2>
+					<FormError error={agents.error} />
+					{agents.data?.length === 0 && (
+						<p className="text-muted-foreground">No agents yet.</p>
 					)}
-					<ul aria-label="Minions" className="flex flex-col gap-1">
-						{minions.data?.map((minion) => (
-							<li key={minion.id}>
+					<ul aria-label="Agents" className="flex flex-col gap-1">
+						{agents.data?.map((agent) => (
+							<li key={agent.id}>
 								<Button
 									asChild
 									variant="ghost"
 									className="w-full justify-start aria-[current=page]:bg-muted"
 								>
-									<NavLink to={`minions/${minion.id}`}>{minion.name}</NavLink>
+									<NavLink to={agent.id}>{agent.name}</NavLink>
 								</Button>
 							</li>
 						))}
@@ -70,7 +70,7 @@ export function AgentsPage() {
 export function AgentsIndex() {
 	return (
 		<p className="text-muted-foreground">
-			Pick the companion or a minion to edit its profile.
+			Pick the companion or an agent to edit its profile.
 		</p>
 	);
 }

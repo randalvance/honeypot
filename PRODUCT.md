@@ -12,24 +12,24 @@ One developer, working solo, running their own dark factory against their own Gi
 
 ## Product Purpose
 
-Honeypot is an agentic software factory. The developer gives the companion agent a task. The companion picks a spellbook for it, and a formation of minion agents does the work, handing it from station to station until the run reaches done or fails. Success is a task turning into committed, reviewed software work with the human only commanding at the start and reviewing at the end.
+Honeypot is an agentic software factory. The developer gives the companion a task. The companion picks a spellbook for it, and a formation of agents does the work, handing it from station to station until the run reaches done or fails. Success is a task turning into committed, reviewed software work with the human only commanding at the start and reviewing at the end.
 
 ## Positioning
 
-One door, the companion. The human only ever talks to the companion. Spellbooks, formations, minions, runs and handoffs are all visible, and configurable, but never operated by hand mid-run. Every other surface observes or prepares; the command panel acts.
+One door, the companion. The human only ever talks to the companion. Spellbooks, formations, agents, runs and handoffs are all visible, and configurable, but never operated by hand mid-run. Every other surface observes or prepares; the command panel acts.
 
 ## Operating Context
 
 - Projects own one or more GitHub repos, plus context entries that every agent reads.
 - A task can mirror a GitHub issue. For those tasks, status syncs with a GitHub Projects board; last write wins and the sync log says so. A task without an issue is valid and syncs nothing.
-- Minions run on the Claude Agent SDK with their own system prompt, skills (Agent Skills folders), MCP servers and markdown memory.
+- Agents run on the Claude Agent SDK with their own system prompt, skills (Agent Skills folders), MCP servers and markdown memory.
 - Each run works in its own git worktree and branch. Two runs never share a checkout.
 - Every state change is an appended event in a local SQLite file; the UI's views are replayable from the event log, including after a server restart.
 - The app runs locally: a Hono server and a React web shell on localhost, one install per machine.
 
 ## Capabilities and Constraints
 
-- Vocabulary is fixed by docs/domain.md and used verbatim: dark factory, companion, minion, agent profile, project, artifact, context, task, spellbook, formation, station, outcome, transition, run, handoff, board, factory view. No synonyms in UI copy.
+- Vocabulary is fixed by docs/domain.md and used verbatim: dark factory, companion, agent, agent profile, project, artifact, context, task, spellbook, formation, station, outcome, transition, run, handoff, board, factory view. No synonyms in UI copy.
 - Rules the model enforces, and the UI must show where they bind: a project has at least one repo; a formation's entry station and every transition endpoint exist; every station has an outgoing transition and is reachable from the entry; at most one transition per station and outcome; a spellbook has a brief for every station in its formation; a run is at one station at a time and moves only along defined transitions.
 - Task statuses: backlog, ready, in_progress, in_review, done. Run states: running at a station, succeeded, failed with a reason.
 - Local and single-user: no accounts, no sharing, no tenancy. The UI never implies multi-user features.
@@ -38,7 +38,7 @@ One door, the companion. The human only ever talks to the companion. Spellbooks,
 
 ## Brand Commitments
 
-- Name: Honeypot. The product's own metaphor (companion, minions, spellbooks, formations) is the voice, used plainly, without irony.
+- Name: Honeypot. The product's own metaphor (companion, agents, spellbooks, formations) is the voice, used plainly, without irony.
 - Design system: Primepaw (design-system/README.md, published at https://claude.ai/artifact/5H2XcnffC5FCoSaVbk7TEF) is binding for every surface: its components in libs/ui, its tokens, and its themes.
 - Design goes to the prototype under apps/prototype first, then is applied to the real app under apps/web. Design critique runs against the prototype.
 - Open: the design system and the prototype call the product Primepaw and use their own words (workspace, thread, factory, Triage). Which name and which words the product uses is undecided.

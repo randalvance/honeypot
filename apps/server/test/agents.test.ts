@@ -6,8 +6,8 @@ import type { z } from "zod";
 import type { AppType } from "../src/app.ts";
 import type { ApiErrorBody } from "../src/http.ts";
 import type {
-	MinionId,
-	MinionInput,
+	AgentId,
+	AgentInput,
 	NoteInput,
 } from "../src/modules/agents/model.ts";
 import {
@@ -18,8 +18,8 @@ import {
 	tempDbPath,
 } from "./support.ts";
 
-type MinionBody = z.input<typeof MinionInput>;
-type McpServersBody = MinionBody["profile"]["mcpServers"];
+type AgentBody = z.input<typeof AgentInput>;
+type McpServersBody = AgentBody["profile"]["mcpServers"];
 
 async function serve(dbPath = tempDbPath()) {
 	const skillsDir = join(dirname(dbPath), "skills");
@@ -37,29 +37,29 @@ function writeSkill(folder: string) {
 	);
 }
 
-function plain(name: string, mcpServers: McpServersBody = {}): MinionBody {
+function plain(name: string, mcpServers: McpServersBody = {}): AgentBody {
 	return { name, profile: { systemPrompt: "", skills: [], mcpServers } };
 }
 
-async function createMinion(api: Api, json: MinionBody) {
-	const response = await api.minions.$post({ json });
+async function createAgent(api: Api, json: AgentBody) {
+	const response = await api.agents.$post({ json });
 	if (response.status !== 201) {
 		throw new Error(`create answered ${response.status}`);
 	}
-	return (await response.json()).minion;
+	return (await response.json()).agent;
 }
 
-async function readMinion(api: Api, minionId: string) {
-	const response = await api.minions[":minionId"].$get({ param: { minionId } });
+async function readAgent(api: Api, agentId: string) {
+	const response = await api.agents[":agentId"].$get({ param: { agentId } });
 	if (response.status !== 200) {
 		throw new Error(`get answered ${response.status}`);
 	}
-	return (await response.json()).minion;
+	return (await response.json()).agent;
 }
 
-async function addNote(api: Api, minionId: string, json: NoteInput) {
-	const response = await api.minions[":minionId"].memory.$post({
-		param: { minionId },
+async function addNote(api: Api, agentId: string, json: NoteInput) {
+	const response = await api.agents[":agentId"].memory.$post({
+		param: { agentId },
 		json,
 	});
 	if (response.status !== 201) {
@@ -81,11 +81,11 @@ function sendJson(
 	});
 }
 
-test("a minion with a system prompt, one skill, and one MCP server reads back as entered after a restart", async () => {
+test("an agent with a system prompt, one skill, and one MCP server reads back as entered after a restart", async () => {
 	const dbPath = tempDbPath();
 	const first = await serve(dbPath);
 	writeSkill(join(first.skillsDir, "tdd"));
-	const scout: MinionBody = {
+	const scout: AgentBody = {
 		name: "Scout",
 		profile: {
 			systemPrompt: "You implement one task in one git worktree.",
@@ -101,15 +101,15 @@ test("a minion with a system prompt, one skill, and one MCP server reads back as
 		},
 	};
 
-	const created = await createMinion(first.api, scout);
+	const created = await createAgent(first.api, scout);
 	const expected = { id: created.id, ...scout, memory: [] };
 	expect(created).toEqual(expected);
 	await first.server.stop();
 
 	const { api } = await serve(dbPath);
-	expect(await readMinion(api, created.id)).toEqual(expected);
-	expect(await (await api.minions.$get()).json()).toEqual({
-		minions: [{ id: created.id, name: "Scout" }],
+	expect(await readAgent(api, created.id)).toEqual(expected);
+	expect(await (await api.agents.$get()).json()).toEqual({
+		agents: [{ id: created.id, name: "Scout" }],
 	});
 });
 
@@ -175,7 +175,7 @@ test.each<[string, unknown, string, string, McpServersBody]>([
 	async (_, bad, path, message, fixed) => {
 		const { server, api } = await serve();
 
-		const rejected = await sendJson(server.url, "POST", "/api/minions", {
+		const rejected = await sendJson(server.url, "POST", "/api/agents", {
 			name: "Scout",
 			profile: { systemPrompt: "", skills: [], mcpServers: bad },
 		});
@@ -184,9 +184,9 @@ test.each<[string, unknown, string, string, McpServersBody]>([
 			code: "invalid_request",
 			issues: [{ path, message }],
 		});
-		expect(await (await api.minions.$get()).json()).toEqual({ minions: [] });
+		expect(await (await api.agents.$get()).json()).toEqual({ agents: [] });
 
-		const control = await createMinion(api, plain("Scout", fixed));
+		const control = await createAgent(api, plain("Scout", fixed));
 		expect(
 			control.profile.mcpServers,
 			"the fixed entry saves and reads back as sent",
@@ -222,10 +222,10 @@ test("the companion rejects an invalid MCP server entry at the bad field and kee
 test("a memory note written through the API reads back after a restart", async () => {
 	const dbPath = tempDbPath();
 	const first = await serve(dbPath);
-	const minion = await createMinion(first.api, plain("Scout"));
+	const agent = await createAgent(first.api, plain("Scout"));
 	const body = "# Conventions\n\nUse pnpm. Keep commits small.";
 
-	const note = await addNote(first.api, minion.id, {
+	const note = await addNote(first.api, agent.id, {
 		name: "conventions",
 		body,
 	});
@@ -233,29 +233,29 @@ test("a memory note written through the API reads back after a restart", async (
 	await first.server.stop();
 
 	const { api } = await serve(dbPath);
-	expect((await readMinion(api, minion.id)).memory).toEqual([note]);
+	expect((await readAgent(api, agent.id)).memory).toEqual([note]);
 });
 
 test("a memory note can be renamed, rewritten, and deleted", async () => {
 	const { api } = await serve();
-	const minion = await createMinion(api, plain("Scout"));
-	const note = await addNote(api, minion.id, { name: "draft", body: "x" });
-	const param = { minionId: minion.id, noteId: note.id };
+	const agent = await createAgent(api, plain("Scout"));
+	const note = await addNote(api, agent.id, { name: "draft", body: "x" });
+	const param = { agentId: agent.id, noteId: note.id };
 
 	const edit = { name: "conventions", body: "Use pnpm." };
-	const edited = await api.minions[":minionId"].memory[":noteId"].$put({
+	const edited = await api.agents[":agentId"].memory[":noteId"].$put({
 		param,
 		json: edit,
 	});
 	expect(edited.status).toBe(200);
-	expect((await readMinion(api, minion.id)).memory).toMatchObject([
+	expect((await readAgent(api, agent.id)).memory).toMatchObject([
 		{ id: note.id, ...edit },
 	]);
 
 	const remove = () =>
-		api.minions[":minionId"].memory[":noteId"].$delete({ param });
+		api.agents[":agentId"].memory[":noteId"].$delete({ param });
 	expect((await remove()).status).toBe(204);
-	expect((await readMinion(api, minion.id)).memory).toEqual([]);
+	expect((await readAgent(api, agent.id)).memory).toEqual([]);
 	expect((await remove()).status, "a second delete is a no-op").toBe(204);
 });
 
@@ -271,11 +271,11 @@ test("the skills library lists each folder with a SKILL.md, symlinked folders in
 	expect(await (await api.skills.$get()).json()).toEqual({
 		skills: ["pr", "tdd"],
 	});
-	const minion = await createMinion(api, {
+	const agent = await createAgent(api, {
 		name: "Scout",
 		profile: { systemPrompt: "", skills: ["tdd", "pr"], mcpServers: {} },
 	});
-	expect(minion.profile.skills).toEqual(["tdd", "pr"]);
+	expect(agent.profile.skills).toEqual(["tdd", "pr"]);
 });
 
 test.each([
@@ -291,7 +291,7 @@ test.each([
 		const profile = { systemPrompt: "", skills, mcpServers: {} };
 
 		for (const rejected of [
-			await api.minions.$post({ json: { name: "Scout", profile } }),
+			await api.agents.$post({ json: { name: "Scout", profile } }),
 			await api.companion.$put({ json: { profile } }),
 		]) {
 			expect(rejected.status).toBe(400);
@@ -300,7 +300,7 @@ test.each([
 				issues: [{ path, message }],
 			});
 		}
-		expect(await (await api.minions.$get()).json()).toEqual({ minions: [] });
+		expect(await (await api.agents.$get()).json()).toEqual({ agents: [] });
 		expect(await (await api.companion.$get()).json()).toEqual({
 			companion: { profile: { systemPrompt: "", skills: [], mcpServers: {} } },
 		});
@@ -343,91 +343,91 @@ test("the companion starts empty, keeps a saved profile across a restart, and lo
 	]);
 });
 
-test("deleting a minion takes its memory with it, and a second delete is a no-op", async () => {
+test("deleting an agent takes its memory with it, and a second delete is a no-op", async () => {
 	const { server, api } = await serve();
-	const minion = await createMinion(api, plain("Scout"));
-	const note = await addNote(api, minion.id, {
+	const agent = await createAgent(api, plain("Scout"));
+	const note = await addNote(api, agent.id, {
 		name: "conventions",
 		body: "Use pnpm.",
 	});
-	const param = { minionId: minion.id };
+	const param = { agentId: agent.id };
 	const noteParam = { ...param, noteId: note.id };
 	const json = { name: "conventions", body: "Use npm." };
 	const head = await headSeq(server.url);
 
-	expect((await api.minions[":minionId"].$delete({ param })).status).toBe(204);
-	expect((await api.minions[":minionId"].$get({ param })).status).toBe(404);
+	expect((await api.agents[":agentId"].$delete({ param })).status).toBe(204);
+	expect((await api.agents[":agentId"].$get({ param })).status).toBe(404);
 	const noteAnswers = [
-		await api.minions[":minionId"].memory.$post({ param, json }),
-		await api.minions[":minionId"].memory[":noteId"].$put({
+		await api.agents[":agentId"].memory.$post({ param, json }),
+		await api.agents[":agentId"].memory[":noteId"].$put({
 			param: noteParam,
 			json,
 		}),
-		await api.minions[":minionId"].memory[":noteId"].$delete({
+		await api.agents[":agentId"].memory[":noteId"].$delete({
 			param: noteParam,
 		}),
 	];
 	expect(noteAnswers.map((answer) => answer.status)).toEqual([404, 404, 404]);
 	expect(
-		(await api.minions[":minionId"].$delete({ param })).status,
+		(await api.agents[":agentId"].$delete({ param })).status,
 		"a second delete is a no-op",
 	).toBe(204);
 
 	expect(await readEvents(server.url, { after: head, count: 1 })).toEqual([
-		expect.objectContaining({ type: "minion.changed", minionId: minion.id }),
+		expect.objectContaining({ type: "agent.changed", agentId: agent.id }),
 	]);
 	expect(await headSeq(server.url), "only the first delete logged").toBe(
 		head + 1,
 	);
-	expect(await (await api.minions.$get()).json()).toEqual({ minions: [] });
+	expect(await (await api.agents.$get()).json()).toEqual({ agents: [] });
 });
 
-test("minion names and a minion's note names are unique ignoring case", async () => {
+test("agent names and an agent's note names are unique ignoring case", async () => {
 	const { api } = await serve();
-	const scout = await createMinion(api, plain("Scout"));
-	const scribe = await createMinion(api, plain("Scribe"));
+	const scout = await createAgent(api, plain("Scout"));
+	const scribe = await createAgent(api, plain("Scribe"));
 
-	const taken = await api.minions.$post({ json: plain("scout") });
+	const taken = await api.agents.$post({ json: plain("scout") });
 	expect(taken.status).toBe(409);
 	expect((await errorOf(taken)).message).toContain("Scout");
-	const renamed = await api.minions[":minionId"].$put({
-		param: { minionId: scribe.id },
+	const renamed = await api.agents[":agentId"].$put({
+		param: { agentId: scribe.id },
 		json: plain("SCOUT"),
 	});
 	expect(renamed.status).toBe(409);
-	expect(await (await api.minions.$get()).json()).toEqual({
-		minions: [
+	expect(await (await api.agents.$get()).json()).toEqual({
+		agents: [
 			{ id: scout.id, name: "Scout" },
 			{ id: scribe.id, name: "Scribe" },
 		],
 	});
 
 	const note = await addNote(api, scout.id, { name: "conventions", body: "" });
-	const repeated = await api.minions[":minionId"].memory.$post({
-		param: { minionId: scout.id },
+	const repeated = await api.agents[":agentId"].memory.$post({
+		param: { agentId: scout.id },
 		json: { name: "Conventions", body: "Again." },
 	});
 	expect(repeated.status).toBe(409);
-	expect((await readMinion(api, scout.id)).memory).toEqual([note]);
+	expect((await readAgent(api, scout.id)).memory).toEqual([note]);
 });
 
-test("minion names that differ only in non-ASCII case are taken", async () => {
+test("agent names that differ only in non-ASCII case are taken", async () => {
 	const { api } = await serve();
-	const echo = await createMinion(api, plain("Écho"));
+	const echo = await createAgent(api, plain("Écho"));
 
-	const taken = await api.minions.$post({ json: plain("écho") });
+	const taken = await api.agents.$post({ json: plain("écho") });
 	expect(taken.status).toBe(409);
 	expect((await errorOf(taken)).message).toContain("Écho");
-	expect(await (await api.minions.$get()).json()).toEqual({
-		minions: [{ id: echo.id, name: "Écho" }],
+	expect(await (await api.agents.$get()).json()).toEqual({
+		agents: [{ id: echo.id, name: "Écho" }],
 	});
 });
 
-test("the web client sees branded minion ids and the 400 body", () => {
-	type Create = Awaited<ReturnType<Api["minions"]["$post"]>>;
+test("the web client sees branded agent ids and the 400 body", () => {
+	type Create = Awaited<ReturnType<Api["agents"]["$post"]>>;
 	type BodyAt<S extends number> = Awaited<
 		ReturnType<Extract<Create, { status: S }>["json"]>
 	>;
-	expectTypeOf<BodyAt<201>["minion"]["id"]>().toEqualTypeOf<MinionId>();
+	expectTypeOf<BodyAt<201>["agent"]["id"]>().toEqualTypeOf<AgentId>();
 	expectTypeOf<BodyAt<400>>().toEqualTypeOf<ApiErrorBody>();
 });

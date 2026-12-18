@@ -10,8 +10,8 @@ import {
 	notFound,
 } from "./http.ts";
 import {
+	agentsRoute,
 	companionRoute,
-	minionsRoute,
 	skillsRoute,
 } from "./modules/agents/routes.ts";
 import type { SkillsLibrary } from "./modules/agents/skills.ts";
@@ -45,7 +45,7 @@ export function createApp(
 		.route("/projects", projectsRoute(projects))
 		.route("/repo-sources", repoSourcesRoute(projects))
 		.route("/companion", companionRoute(agents))
-		.route("/minions", minionsRoute(agents))
+		.route("/agents", agentsRoute(agents))
 		.route("/skills", skillsRoute(library))
 		.route("/runs", runsRoute(runs))
 		.route("/chats", chatsRoute(chats));

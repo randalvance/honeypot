@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import { check, index, sqliteTable, text } from "drizzle-orm/sqlite-core";
-import type { MinionId } from "../agents/model.ts";
+import type { AgentId } from "../agents/model.ts";
 import type { ProjectId, RepoKey, RepoRef } from "../projects/model.ts";
 import { projects } from "../projects/schema.ts";
 import type { TranscriptPart } from "../runs/model.ts";
@@ -18,8 +18,8 @@ export const chats = sqliteTable(
 		id: text("id").$type<ChatId>().primaryKey(),
 		title: text("title").notNull(),
 		agentKind: text("agent_kind").$type<ChatAgent["kind"]>().notNull(),
-		minionId: text("minion_id").$type<MinionId>(),
-		minionName: text("minion_name"),
+		agentId: text("agent_id").$type<AgentId>(),
+		agentName: text("agent_name"),
 		projectId: text("project_id")
 			.$type<ProjectId>()
 			.references(() => projects.id, { onDelete: "set null" }),
@@ -35,8 +35,8 @@ export const chats = sqliteTable(
 	(t) => [
 		check(
 			"chat_agent_columns",
-			sql`(agent_kind = 'companion' and minion_id is null and minion_name is null)
-			or (agent_kind = 'minion' and minion_id is not null and minion_name is not null)`,
+			sql`(agent_kind = 'companion' and agent_id is null and agent_name is null)
+			or (agent_kind = 'agent' and agent_id is not null and agent_name is not null)`,
 		),
 		check(
 			"chat_repo_columns",

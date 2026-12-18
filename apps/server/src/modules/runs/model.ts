@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { MinionId, type MinionSummary } from "../agents/model.ts";
+import { AgentId, type AgentSummary } from "../agents/model.ts";
 import { ProjectId, RepoKey, type RepoRef } from "../projects/model.ts";
 
 export const RunId = z.uuid().brand<"RunId">();
@@ -59,8 +59,8 @@ export interface Run {
 	readonly projectId: ProjectId;
 	/** The repo as it was when the run started. */
 	readonly repo: RepoRef;
-	/** The minion as it was when the run started. A run outlives a renamed or deleted minion. */
-	readonly minion: MinionSummary;
+	/** The agent as it was when the run started. A run outlives a renamed or deleted agent. */
+	readonly agent: AgentSummary;
 	readonly brief: string;
 	/** The run's own branch in Honeypot's clone. Honeypot never pushes it. */
 	readonly branch: string;
@@ -72,7 +72,7 @@ export interface Run {
 
 export const NewRun = z.strictObject({
 	projectId: ProjectId,
-	minionId: MinionId,
+	agentId: AgentId,
 	repo: RepoKey,
 	brief: z.string().trim().min(1).max(100_000),
 });

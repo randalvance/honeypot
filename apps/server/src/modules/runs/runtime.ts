@@ -1,11 +1,11 @@
 import { z } from "zod";
-import type { McpServerConfig, Minion, SkillRef } from "../agents/model.ts";
+import type { Agent, McpServerConfig, SkillRef } from "../agents/model.ts";
 import type { ChatId } from "../chat/model.ts";
 import type { Project, RepoRef } from "../projects/model.ts";
 import type { RunId, TranscriptPart } from "./model.ts";
 import { createStubRuntime } from "./stub.ts";
 
-/** Which adapter runs minions and chats. It is data, so `main.ts` builds it from the environment and the browser tests pick the stub. */
+/** Which adapter runs agents and chats. It is data, so `main.ts` builds it from the environment and the browser tests pick the stub. */
 export const RuntimeConfig = z.discriminatedUnion("kind", [
 	z.strictObject({
 		kind: z.literal("claude"),
@@ -19,7 +19,7 @@ export const RuntimeConfig = z.discriminatedUnion("kind", [
 ]);
 export type RuntimeConfig = z.infer<typeof RuntimeConfig>;
 
-/** Everything one minion needs to work one brief. The runs store builds it, so an adapter never reads the database. */
+/** Everything one agent needs to work one brief. The runs store builds it, so an adapter never reads the database. */
 export interface Session {
 	readonly runId: RunId;
 	/** The run's worktree. The agent works only here. */
@@ -29,7 +29,7 @@ export interface Session {
 	readonly scratch: string;
 	/** The identity and no-signing variables for any git the agent runs. */
 	readonly gitEnv: Readonly<Record<string, string>>;
-	readonly minion: Minion;
+	readonly agent: Agent;
 	readonly project: Pick<Project, "name" | "context">;
 	readonly repo: RepoRef;
 	readonly brief: string;
@@ -63,7 +63,7 @@ export type ChatTurnEnd =
 
 export interface RuntimeAdapter {
 	/**
-	 * Runs the minion until its agent stops. An agent failure resolves `failed` and never rejects.
+	 * Runs the agent until it stops. An agent failure resolves `failed` and never rejects.
 	 * After `signal` aborts, it ends the agent and settles promptly. The caller checks the signal.
 	 */
 	run(session: Session, signal: AbortSignal): Promise<SessionEnd>;

@@ -1,10 +1,10 @@
 import type {
+	AgentId,
 	Chat,
 	ChatAgent,
 	ChatId,
 	ChatMessage,
 	ChatStatus,
-	MinionId,
 	ProjectId,
 	RepoKey,
 } from "@honeypot/server/api";
@@ -174,7 +174,7 @@ function ChatListItem({
 export function ChatNew() {
 	const navigate = useNavigate();
 	const queryClient = useQueryClient();
-	const minions = useQuery(agentQueries.minions.list());
+	const agents = useQuery(agentQueries.agents.list());
 	const projects = useQuery(projectQueries.list());
 	const [agentValue, setAgentValue] = useState("companion");
 	const [projectId, setProjectId] = useState("");
@@ -189,7 +189,7 @@ export function ChatNew() {
 			const agent =
 				agentValue === "companion"
 					? ({ kind: "companion" } as const)
-					: ({ kind: "minion", minionId: agentValue as MinionId } as const);
+					: ({ kind: "agent", agentId: agentValue as AgentId } as const);
 			return await unwrap(
 				client.api.chats.$post({
 					json: {
@@ -221,9 +221,9 @@ export function ChatNew() {
 						onChange={(event) => setAgentValue(event.target.value)}
 					>
 						<NativeSelectOption value="companion">Companion</NativeSelectOption>
-						{minions.data?.map((minion) => (
-							<NativeSelectOption key={minion.id} value={minion.id}>
-								{minion.name}
+						{agents.data?.map((agent) => (
+							<NativeSelectOption key={agent.id} value={agent.id}>
+								{agent.name}
 							</NativeSelectOption>
 						))}
 					</NativeSelect>

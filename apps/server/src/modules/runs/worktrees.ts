@@ -3,7 +3,7 @@ import { mkdir } from "node:fs/promises";
 import { devNull } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { git, gitConfig } from "../../git.ts";
-import type { MinionSummary } from "../agents/model.ts";
+import type { AgentSummary } from "../agents/model.ts";
 import { type RepoRef, repoKey } from "../projects/model.ts";
 import { type RunId, runBranch } from "./model.ts";
 
@@ -12,7 +12,7 @@ export interface Worktree {
 	readonly branch: string;
 	readonly scratch: string;
 	/**
-	 * The minion as author and committer, with the email `<minionId>@minions.honeypot.invalid`,
+	 * The agent as author and committer, with the email `<agentId>@agents.honeypot.invalid`,
 	 * and `commit.gpgsign=false`. Git prefers these variables over the developer's own git identity.
 	 */
 	readonly env: Readonly<Record<string, string>>;
@@ -35,7 +35,7 @@ export interface Worktrees {
 	open(
 		runId: RunId,
 		repo: RepoRef,
-		minion: MinionSummary,
+		agent: AgentSummary,
 		signal: AbortSignal,
 	): Promise<Worktree>;
 }
@@ -94,7 +94,7 @@ export function createWorktrees(deps: {
 	return {
 		locate,
 
-		async open(runId, repo, minion, signal) {
+		async open(runId, repo, agent, signal) {
 			const { path, branch } = locate(runId);
 			const scratch = join(dir, "scratch", `run-${runId}`);
 			const { bare, url } = origin(repo);
@@ -147,7 +147,7 @@ export function createWorktrees(deps: {
 					`could not open a worktree of ${repoKey(repo)}: ${error instanceof Error ? error.message : String(error)}`,
 				);
 			}
-			const env = identity(minion);
+			const env = identity(agent);
 			return {
 				path,
 				branch,
@@ -184,12 +184,12 @@ export function createWorktrees(deps: {
 	};
 }
 
-function identity(minion: MinionSummary): Record<string, string> {
-	const email = `${minion.id}@minions.honeypot.invalid`;
+function identity(agent: AgentSummary): Record<string, string> {
+	const email = `${agent.id}@agents.honeypot.invalid`;
 	return {
-		GIT_AUTHOR_NAME: minion.name,
+		GIT_AUTHOR_NAME: agent.name,
 		GIT_AUTHOR_EMAIL: email,
-		GIT_COMMITTER_NAME: minion.name,
+		GIT_COMMITTER_NAME: agent.name,
 		GIT_COMMITTER_EMAIL: email,
 		...gitConfig({ "commit.gpgsign": "false", "core.hooksPath": devNull }),
 	};

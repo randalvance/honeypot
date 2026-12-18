@@ -29,8 +29,8 @@ test("a run started over the API commits on its own branch, and a restart fails 
 			data: { name: "Checkout", repos: ["acme/api"] },
 		}),
 	);
-	const { minion } = await created<{ minion: { id: string } }>(
-		request.post("/api/minions", {
+	const { agent } = await created<{ agent: { id: string } }>(
+		request.post("/api/agents", {
 			data: {
 				name: "Scout",
 				profile: { systemPrompt: "", skills: [], mcpServers: {} },
@@ -42,7 +42,7 @@ test("a run started over the API commits on its own branch, and a restart fails 
 			request.post("/api/runs", {
 				data: {
 					projectId: project.id,
-					minionId: minion.id,
+					agentId: agent.id,
 					repo: "acme/api",
 					brief,
 				},

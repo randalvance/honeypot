@@ -69,18 +69,18 @@ async function setUp(api: Api) {
 	const project = await api.projects.$post({
 		json: { name: "Checkout", repos: ["acme/api", "acme/locked"] },
 	});
-	const minion = await api.minions.$post({
+	const agent = await api.agents.$post({
 		json: {
 			name: "Scout",
 			profile: { systemPrompt: "", skills: [], mcpServers: {} },
 		},
 	});
-	if (project.status !== 201 || minion.status !== 201) {
-		throw new Error(`set up answered ${project.status} and ${minion.status}`);
+	if (project.status !== 201 || agent.status !== 201) {
+		throw new Error(`set up answered ${project.status} and ${agent.status}`);
 	}
 	return {
 		project: (await project.json()).project,
-		minion: (await minion.json()).minion,
+		agent: (await agent.json()).agent,
 	};
 }
 
@@ -118,23 +118,23 @@ function origin(github: GitHubStub, name: string): string {
 }
 
 test(
-	"a run commits the minion's edit on its own branch in its own worktree, and leaves the origin alone",
+	"a run commits the agent's edit on its own branch in its own worktree, and leaves the origin alone",
 	async () => {
 		const { server, api, github } = await serve();
-		const { project, minion } = await setUp(api);
+		const { project, agent } = await setUp(api);
 		const seed = await git(origin(github, "acme/api"), "rev-parse", "main");
 		const before = await headSeq(server.url);
 
 		const started = await startRun(api, {
 			projectId: project.id,
-			minionId: minion.id,
+			agentId: agent.id,
 			repo: "acme/api",
 			brief: "add a line to the README",
 		});
 		expect(started).toMatchObject({
 			projectId: project.id,
 			repo: { owner: "acme", name: "api", defaultBranch: "main" },
-			minion: { id: minion.id, name: "Scout" },
+			agent: { id: agent.id, name: "Scout" },
 			brief: "add a line to the README",
 			branch: `honeypot/run-${started.id}`,
 			state: { kind: "running" },
@@ -162,9 +162,9 @@ test(
 		);
 		expect(
 			await git(worktree, "log", "-1", "--format=%an <%ae>%n%cn <%ce>"),
-			"the minion authored and committed it",
+			"the agent authored and committed it",
 		).toBe(
-			`Scout <${minion.id}@minions.honeypot.invalid>\nScout <${minion.id}@minions.honeypot.invalid>`,
+			`Scout <${agent.id}@agents.honeypot.invalid>\nScout <${agent.id}@agents.honeypot.invalid>`,
 		);
 		expect(
 			await git(
@@ -274,18 +274,18 @@ test(
 		const project = await api.projects.$post({
 			json: { name: "Ledger", repos: [folder] },
 		});
-		const minion = await api.minions.$post({
+		const agent = await api.agents.$post({
 			json: {
 				name: "Scout",
 				profile: { systemPrompt: "", skills: [], mcpServers: {} },
 			},
 		});
-		if (project.status !== 201 || minion.status !== 201) {
-			throw new Error(`set up answered ${project.status} and ${minion.status}`);
+		if (project.status !== 201 || agent.status !== 201) {
+			throw new Error(`set up answered ${project.status} and ${agent.status}`);
 		}
 		const ids = {
 			projectId: (await project.json()).project.id,
-			minionId: (await minion.json()).minion.id,
+			agentId: (await agent.json()).agent.id,
 		};
 
 		const started = await startRun(api, {
@@ -323,12 +323,12 @@ test(
 	"two runs on one repo at the same time each change only their own worktree and branch",
 	async () => {
 		const { api, github, gateDir } = await serve({ gated: true });
-		const { project, minion } = await setUp(api);
+		const { project, agent } = await setUp(api);
 		const seed = await git(origin(github, "acme/api"), "rev-parse", "main");
 		const run = (brief: string) =>
 			startRun(api, {
 				projectId: project.id,
-				minionId: minion.id,
+				agentId: agent.id,
 				repo: "acme/api",
 				brief,
 			});
@@ -408,11 +408,11 @@ test(
 		const dbPath = tempDbPath();
 		const github = await gitHub();
 		const first = await serve({ dbPath, github, gated: true });
-		const { project, minion } = await setUp(first.api);
+		const { project, agent } = await setUp(first.api);
 		const seed = await git(origin(github, "acme/api"), "rev-parse", "main");
 		const run = await startRun(first.api, {
 			projectId: project.id,
-			minionId: minion.id,
+			agentId: agent.id,
 			repo: "acme/api",
 			brief: "add the line gamma",
 		});
@@ -455,11 +455,11 @@ test(
 	"a repo that will not clone fails the run as workspace_failed and adds no worktree",
 	async () => {
 		const { api } = await serve();
-		const { project, minion } = await setUp(api);
+		const { project, agent } = await setUp(api);
 
 		const started = await startRun(api, {
 			projectId: project.id,
-			minionId: minion.id,
+			agentId: agent.id,
 			repo: "acme/locked",
 			brief: "add a line to the README",
 		});
@@ -477,15 +477,15 @@ test(
 );
 
 test(
-	"a minion that fails fails the run as agent_failed, commits nothing, and keeps its edit in the worktree",
+	"an agent that fails fails the run as agent_failed, commits nothing, and keeps its edit in the worktree",
 	async () => {
 		const { api, github } = await serve();
-		const { project, minion } = await setUp(api);
+		const { project, agent } = await setUp(api);
 		const seed = await git(origin(github, "acme/api"), "rev-parse", "main");
 
 		const started = await startRun(api, {
 			projectId: project.id,
-			minionId: minion.id,
+			agentId: agent.id,
 			repo: "acme/api",
 			brief: "fail: the README is read-only",
 		});
@@ -510,7 +510,7 @@ test(
 	timeout,
 );
 
-type Ids = { projectId: string; minionId: string };
+type Ids = { projectId: string; agentId: string };
 
 test.each<[string, (ids: Ids) => unknown, number, string | undefined]>([
 	[
@@ -520,8 +520,8 @@ test.each<[string, (ids: Ids) => unknown, number, string | undefined]>([
 		undefined,
 	],
 	[
-		"an unknown minion",
-		(ids) => ({ ...valid(ids), minionId: randomUUID() }),
+		"an unknown agent",
+		(ids) => ({ ...valid(ids), agentId: randomUUID() }),
 		404,
 		undefined,
 	],
@@ -542,15 +542,13 @@ test.each<[string, (ids: Ids) => unknown, number, string | undefined]>([
 	"the API rejects a run with %s and starts nothing",
 	async (_, body, status, issuePath) => {
 		const { dbPath, server, api } = await serve();
-		const { project, minion } = await setUp(api);
+		const { project, agent } = await setUp(api);
 		const before = await headSeq(server.url);
 
 		const rejected = await fetch(new URL("/api/runs", server.url), {
 			method: "POST",
 			headers: { "content-type": "application/json" },
-			body: JSON.stringify(
-				body({ projectId: project.id, minionId: minion.id }),
-			),
+			body: JSON.stringify(body({ projectId: project.id, agentId: agent.id })),
 		});
 
 		expect(rejected.status).toBe(status);
@@ -592,7 +590,7 @@ test("a relative workspace dir resolves against the server's working directory",
 		api,
 		valid({
 			projectId: ids.project.id,
-			minionId: ids.minion.id,
+			agentId: ids.agent.id,
 		}),
 	);
 	const ended = await settled(api, run.id);
@@ -619,11 +617,11 @@ test(
 		const dbPath = tempDbPath();
 		const github = await gitHub();
 		const first = await serve({ dbPath, github });
-		const { project, minion } = await setUp(first.api);
+		const { project, agent } = await setUp(first.api);
 
 		const firstRun = await startRun(first.api, {
 			projectId: project.id,
-			minionId: minion.id,
+			agentId: agent.id,
 			repo: "acme/api",
 			brief: "first edit",
 		});
@@ -631,7 +629,7 @@ test(
 
 		const secondRun = await startRun(first.api, {
 			projectId: project.id,
-			minionId: minion.id,
+			agentId: agent.id,
 			repo: "acme/api",
 			brief: "second edit",
 		});
@@ -664,12 +662,12 @@ test(
 	"cancelling a held run marks it cancelled, preserves pre-cancel parts, and rejects a second cancel",
 	async () => {
 		const { api, github, gateDir } = await serve({ gated: true });
-		const { project, minion } = await setUp(api);
+		const { project, agent } = await setUp(api);
 		const seed = await git(origin(github, "acme/api"), "rev-parse", "main");
 
 		const run = await startRun(api, {
 			projectId: project.id,
-			minionId: minion.id,
+			agentId: agent.id,
 			repo: "acme/api",
 			brief: "held for cancel",
 		});

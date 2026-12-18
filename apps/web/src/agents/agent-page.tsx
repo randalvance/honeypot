@@ -1,4 +1,4 @@
-import type { Minion, MinionId } from "@honeypot/server/api";
+import type { Agent, AgentId } from "@honeypot/server/api";
 import { Button, Input } from "@primepaw/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
@@ -20,61 +20,59 @@ import { ApiRequestError, client, unwrap } from "@/lib/api";
 import { agentQueries } from "@/lib/queries";
 import { FormError } from "@/projects/form-error";
 
-export function MinionPage() {
-	const minionId = useParams().minionId as MinionId | undefined;
-	if (!minionId) {
+export function AgentPage() {
+	const agentId = useParams().agentId as AgentId | undefined;
+	if (!agentId) {
 		return (
 			<div className="flex flex-col gap-8">
-				<MinionEditor />
+				<AgentEditor />
 				<MemoryNotes />
 			</div>
 		);
 	}
-	return <SavedMinion key={minionId} minionId={minionId} />;
+	return <SavedAgent key={agentId} agentId={agentId} />;
 }
 
-function SavedMinion({ minionId }: { minionId: MinionId }) {
-	const minion = useQuery(agentQueries.minions.detail(minionId));
-	if (minion.error instanceof ApiRequestError && minion.error.status === 404) {
+function SavedAgent({ agentId }: { agentId: AgentId }) {
+	const agent = useQuery(agentQueries.agents.detail(agentId));
+	if (agent.error instanceof ApiRequestError && agent.error.status === 404) {
 		return <Navigate to="/agents" replace />;
 	}
-	if (minion.error) return <FormError error={minion.error} />;
-	if (!minion.data) return <p className="text-muted-foreground">Loading…</p>;
+	if (agent.error) return <FormError error={agent.error} />;
+	if (!agent.data) return <p className="text-muted-foreground">Loading…</p>;
 	return (
 		<div className="flex flex-col gap-8">
-			<MinionEditor minion={minion.data} />
-			<MemoryNotes minion={minion.data} />
+			<AgentEditor agent={agent.data} />
+			<MemoryNotes agent={agent.data} />
 		</div>
 	);
 }
 
-function MinionEditor({ minion }: { minion?: Minion }) {
+function AgentEditor({ agent }: { agent?: Agent }) {
 	const navigate = useNavigate();
-	const [name, setName] = useState(minion?.name ?? "");
+	const [name, setName] = useState(agent?.name ?? "");
 	const [profile, setProfile] = useState(() =>
-		minion ? toDraft(minion.profile) : blankDraft,
+		agent ? toDraft(agent.profile) : blankDraft,
 	);
 	const save = useMutation({
 		mutationFn: () => {
 			const json = { name, profile: fromDraft(profile) };
-			return minion
+			return agent
 				? unwrap(
-						client.api.minions[":minionId"].$put({
-							param: { minionId: minion.id },
+						client.api.agents[":agentId"].$put({
+							param: { agentId: agent.id },
 							json,
 						}),
 					)
-				: unwrap(client.api.minions.$post({ json }));
+				: unwrap(client.api.agents.$post({ json }));
 		},
-		onSuccess: ({ minion: saved }) => {
-			if (!minion) return navigate(`/agents/minions/${saved.id}`);
+		onSuccess: ({ agent: saved }) => {
+			if (!agent) return navigate(`/agents/${saved.id}`);
 		},
 	});
 	const remove = useMutation({
-		mutationFn: (id: MinionId) =>
-			unwrap(
-				client.api.minions[":minionId"].$delete({ param: { minionId: id } }),
-			),
+		mutationFn: (id: AgentId) =>
+			unwrap(client.api.agents[":agentId"].$delete({ param: { agentId: id } })),
 		onSuccess: () => navigate("/agents"),
 	});
 	const issues = issuesOf(save.error);
@@ -86,35 +84,35 @@ function MinionEditor({ minion }: { minion?: Minion }) {
 		<form onSubmit={submit} className="flex flex-col gap-4">
 			<div className="flex items-center justify-between gap-3">
 				<h2 className="font-heading text-xl font-semibold">
-					{minion?.name ?? "New minion"}
+					{agent?.name ?? "New agent"}
 				</h2>
 				<div className="flex gap-2">
-					{minion && (
+					{agent && (
 						<Button
 							type="button"
 							variant="destructive"
 							disabled={remove.isPending}
-							onClick={() => remove.mutate(minion.id)}
+							onClick={() => remove.mutate(agent.id)}
 						>
-							Delete minion
+							Delete agent
 						</Button>
 					)}
 					<Button type="submit" disabled={save.isPending}>
-						Save minion
+						Save agent
 					</Button>
 				</div>
 			</div>
 			<FormError error={remove.error} />
-			<Field id="minion-name" label="Name">
+			<Field id="agent-name" label="Name">
 				<Input
-					id="minion-name"
+					id="agent-name"
 					value={name}
 					onChange={(e) => setName(e.target.value)}
 				/>
 				<Issues issues={issues} at="name" />
 			</Field>
 			<ProfileFields
-				id="minion"
+				id="agent"
 				value={profile}
 				onChange={setProfile}
 				issues={issues}

@@ -4,39 +4,39 @@ import type { Database, Reader } from "../../db.ts";
 import type { ServerEvent } from "../../events.ts";
 import { ApiError, notFound } from "../../http.ts";
 import {
+	type Agent,
+	AgentId,
+	type AgentInput,
 	AgentProfile,
+	type AgentSummary,
 	type Companion,
 	emptyProfile,
 	type MemoryNote,
 	MemoryNoteId,
-	type Minion,
-	MinionId,
-	type MinionInput,
-	type MinionSummary,
 	type NoteInput,
 } from "./model.ts";
-import { companion as companionTable, memoryNotes, minions } from "./schema.ts";
+import { agents, companion as companionTable, memoryNotes } from "./schema.ts";
 import type { SkillsLibrary } from "./skills.ts";
 
-/** Every minion method that misses its minion throws `not_found`. A write that changes nothing logs no event. */
+/** Every agent method that misses its agent throws `not_found`. A write that changes nothing logs no event. */
 export interface Agents {
 	companion(): Companion;
 	/** A skill missing from the library is `invalid_request` at `profile.skills.<i>`. */
 	saveCompanion(profile: AgentProfile): Promise<Companion>;
 	/** Ordered by name. */
-	listMinions(): MinionSummary[];
-	getMinion(id: MinionId): Minion;
+	listAgents(): AgentSummary[];
+	getAgent(id: AgentId): Agent;
 	/** The same skill check as `saveCompanion`. A taken name, ignoring case, is a `conflict`. */
-	createMinion(input: MinionInput): Promise<Minion>;
-	/** Replaces the name and the profile, with the same checks as `createMinion`. */
-	saveMinion(id: MinionId, input: MinionInput): Promise<Minion>;
-	/** Idempotent. Deletes the minion's memory in the same commit. */
-	deleteMinion(id: MinionId): void;
-	/** A note name the minion already has, ignoring case, is a `conflict`. */
-	addNote(id: MinionId, input: NoteInput): MemoryNote;
-	editNote(id: MinionId, noteId: MemoryNoteId, input: NoteInput): MemoryNote;
+	createAgent(input: AgentInput): Promise<Agent>;
+	/** Replaces the name and the profile, with the same checks as `createAgent`. */
+	saveAgent(id: AgentId, input: AgentInput): Promise<Agent>;
+	/** Idempotent. Deletes the agent's memory in the same commit. */
+	deleteAgent(id: AgentId): void;
+	/** A note name the agent already has, ignoring case, is a `conflict`. */
+	addNote(id: AgentId, input: NoteInput): MemoryNote;
+	editNote(id: AgentId, noteId: MemoryNoteId, input: NoteInput): MemoryNote;
 	/** Idempotent for a missing note. */
-	deleteNote(id: MinionId, noteId: MemoryNoteId): void;
+	deleteNote(id: AgentId, noteId: MemoryNoteId): void;
 }
 
 export function createAgents(deps: {
@@ -44,8 +44,8 @@ export function createAgents(deps: {
 	readonly library: SkillsLibrary;
 }): Agents {
 	const { db, library } = deps;
-	const changed = (minionId: MinionId): ServerEvent[] => [
-		{ type: "minion.changed", minionId },
+	const changed = (agentId: AgentId): ServerEvent[] => [
+		{ type: "agent.changed", agentId },
 	];
 
 	const requireSkills = async (profile: AgentProfile) => {
@@ -69,32 +69,32 @@ export function createAgents(deps: {
 		}
 	};
 
-	const requireMinion = (read: Reader, id: MinionId) => {
-		const row = read.select().from(minions).where(eq(minions.id, id)).get();
-		if (!row) throw new ApiError(notFound("minion").error);
+	const requireAgent = (read: Reader, id: AgentId) => {
+		const row = read.select().from(agents).where(eq(agents.id, id)).get();
+		if (!row) throw new ApiError(notFound("agent").error);
 		return row;
 	};
 
 	// SQLite's lower() folds only ASCII, so the comparison runs here.
-	const requireFreeName = (read: Reader, name: string, self?: MinionId) => {
+	const requireFreeName = (read: Reader, name: string, self?: AgentId) => {
 		const folded = foldName(name);
 		const taken = read
-			.select({ name: minions.name })
-			.from(minions)
-			.where(self === undefined ? undefined : ne(minions.id, self))
+			.select({ name: agents.name })
+			.from(agents)
+			.where(self === undefined ? undefined : ne(agents.id, self))
 			.all()
 			.find((row) => foldName(row.name) === folded);
 		if (taken) {
 			throw new ApiError({
 				code: "conflict",
-				message: `a minion named ${taken.name} already exists`,
+				message: `an agent named ${taken.name} already exists`,
 			});
 		}
 	};
 
 	const requireFreeNoteName = (
 		read: Reader,
-		id: MinionId,
+		id: AgentId,
 		name: string,
 		self?: MemoryNoteId,
 	) => {
@@ -103,7 +103,7 @@ export function createAgents(deps: {
 			.from(memoryNotes)
 			.where(
 				and(
-					eq(memoryNotes.minionId, id),
+					eq(memoryNotes.agentId, id),
 					eq(sql`lower(${memoryNotes.name})`, sql`lower(${name})`),
 					self === undefined ? undefined : ne(memoryNotes.id, self),
 				),
@@ -112,13 +112,13 @@ export function createAgents(deps: {
 		if (taken) {
 			throw new ApiError({
 				code: "conflict",
-				message: `the minion already has a note named ${taken.name}`,
+				message: `the agent already has a note named ${taken.name}`,
 			});
 		}
 	};
 
-	const getMinion = (id: MinionId): Minion => {
-		const row = requireMinion(db.read, id);
+	const getAgent = (id: AgentId): Agent => {
+		const row = requireAgent(db.read, id);
 		return {
 			id,
 			name: row.name,
@@ -131,7 +131,7 @@ export function createAgents(deps: {
 					updatedAt: memoryNotes.updatedAt,
 				})
 				.from(memoryNotes)
-				.where(eq(memoryNotes.minionId, id))
+				.where(eq(memoryNotes.agentId, id))
 				.orderBy(asc(sql`lower(${memoryNotes.name})`))
 				.all(),
 		};
@@ -159,55 +159,55 @@ export function createAgents(deps: {
 			});
 		},
 
-		listMinions() {
+		listAgents() {
 			return db.read
-				.select({ id: minions.id, name: minions.name })
-				.from(minions)
-				.orderBy(asc(sql`lower(${minions.name})`))
+				.select({ id: agents.id, name: agents.name })
+				.from(agents)
+				.orderBy(asc(sql`lower(${agents.name})`))
 				.all();
 		},
 
-		getMinion,
+		getAgent,
 
-		async createMinion(input) {
+		async createAgent(input) {
 			await requireSkills(input.profile);
-			const id = MinionId.parse(randomUUID());
+			const id = AgentId.parse(randomUUID());
 			db.commit((tx) => {
 				requireFreeName(tx, input.name);
-				tx.insert(minions)
+				tx.insert(agents)
 					.values({ id, ...input })
 					.run();
 				return { value: undefined, events: changed(id) };
 			});
-			return getMinion(id);
+			return getAgent(id);
 		},
 
-		async saveMinion(id, input) {
-			requireMinion(db.read, id);
+		async saveAgent(id, input) {
+			requireAgent(db.read, id);
 			await requireSkills(input.profile);
 			db.commit((tx) => {
-				const row = requireMinion(tx, id);
+				const row = requireAgent(tx, id);
 				if (row.name === input.name && sameJson(row.profile, input.profile)) {
 					return { value: undefined, events: [] };
 				}
 				requireFreeName(tx, input.name, id);
-				tx.update(minions).set(input).where(eq(minions.id, id)).run();
+				tx.update(agents).set(input).where(eq(agents.id, id)).run();
 				return { value: undefined, events: changed(id) };
 			});
-			return getMinion(id);
+			return getAgent(id);
 		},
 
-		deleteMinion(id) {
+		deleteAgent(id) {
 			db.commit((tx) => {
-				tx.delete(memoryNotes).where(eq(memoryNotes.minionId, id)).run();
-				const { changes } = tx.delete(minions).where(eq(minions.id, id)).run();
+				tx.delete(memoryNotes).where(eq(memoryNotes.agentId, id)).run();
+				const { changes } = tx.delete(agents).where(eq(agents.id, id)).run();
 				return { value: undefined, events: changes > 0 ? changed(id) : [] };
 			});
 		},
 
 		addNote(id, input) {
 			return db.commit((tx) => {
-				requireMinion(tx, id);
+				requireAgent(tx, id);
 				requireFreeNoteName(tx, id, input.name);
 				const note = {
 					id: MemoryNoteId.parse(randomUUID()),
@@ -215,7 +215,7 @@ export function createAgents(deps: {
 					updatedAt: new Date().toISOString(),
 				};
 				tx.insert(memoryNotes)
-					.values({ ...note, minionId: id })
+					.values({ ...note, agentId: id })
 					.run();
 				return { value: note, events: changed(id) };
 			});
@@ -223,15 +223,15 @@ export function createAgents(deps: {
 
 		editNote(id, noteId, input) {
 			return db.commit((tx) => {
-				requireMinion(tx, id);
+				requireAgent(tx, id);
 				const where = and(
 					eq(memoryNotes.id, noteId),
-					eq(memoryNotes.minionId, id),
+					eq(memoryNotes.agentId, id),
 				);
 				const row = tx.select().from(memoryNotes).where(where).get();
 				if (!row) throw new ApiError(notFound("memory note").error);
 				if (row.name === input.name && row.body === input.body) {
-					const { minionId: _, ...note } = row;
+					const { agentId: _, ...note } = row;
 					return { value: note, events: [] };
 				}
 				requireFreeNoteName(tx, id, input.name, noteId);
@@ -247,10 +247,10 @@ export function createAgents(deps: {
 
 		deleteNote(id, noteId) {
 			db.commit((tx) => {
-				requireMinion(tx, id);
+				requireAgent(tx, id);
 				const { changes } = tx
 					.delete(memoryNotes)
-					.where(and(eq(memoryNotes.id, noteId), eq(memoryNotes.minionId, id)))
+					.where(and(eq(memoryNotes.id, noteId), eq(memoryNotes.agentId, id)))
 					.run();
 				return { value: undefined, events: changes > 0 ? changed(id) : [] };
 			});

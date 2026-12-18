@@ -20,9 +20,9 @@ reviews:
     - path: "**/*"
       instructions: |
         docs/domain.md is the vocabulary contract. Code, docs, issues, and
-        agent prompts use its terms (companion, minion, formation, station,
+        agent prompts use its terms (companion, agent, formation, station,
         spellbook, run, handoff, and the rest) and no synonyms. Flag any
-        synonym, such as "workflow step" for station or "worker" for minion.
+        synonym, such as "workflow step" for station or "worker" for agent.
     - path: "docs/domain.md"
       instructions: |
         When a change adds, renames, or removes a term, check that the

@@ -16,10 +16,10 @@ const storedRows: { [Type in ServerEventType]: [unknown, ...unknown[]] } = {
 	"companion.changed": [
 		{ type: "companion.changed", seq: 3, at: "2026-11-08T02:14:09.330Z" },
 	],
-	"minion.changed": [
+	"agent.changed": [
 		{
-			type: "minion.changed",
-			minionId: "5d2c9e71-0f4a-4b8e-9c63-7a1e2b4f8d05",
+			type: "agent.changed",
+			agentId: "5d2c9e71-0f4a-4b8e-9c63-7a1e2b4f8d05",
 			seq: 4,
 			at: "2026-11-08T02:15:27.904Z",
 		},
