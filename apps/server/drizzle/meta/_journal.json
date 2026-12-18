@@ -57,6 +57,13 @@
       "when": 1797416961558,
       "tag": "0007_transcript_and_chat",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1797603720516,
+      "tag": "0008_rename_minion_to_agent",
+      "breakpoints": true
     }
   ]
 }

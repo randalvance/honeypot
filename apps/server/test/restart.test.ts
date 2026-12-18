@@ -156,3 +156,104 @@ test("projects and runs stored before folder repos existed read back as GitHub r
 		{ kind: "github", owner: "acme", name: "api", defaultBranch: "main" },
 	]);
 });
+
+test("minions, their memory, runs, chats, and events stored before the rename read back as agents after the upgrade", async () => {
+	const dbPath = tempDbPath();
+	const projectId = randomUUID();
+	const agentId = randomUUID();
+	const noteId = randomUUID();
+	const runId = randomUUID();
+	const agentChatId = randomUUID();
+	const companionChatId = randomUUID();
+	const profile = { systemPrompt: "Scout ahead.", skills: [], mcpServers: {} };
+	const at = "2026-12-16T10:00:00.000Z";
+	const old = databaseAt(dbPath, "0007_transcript_and_chat");
+	old
+		.prepare("insert into projects (id, name) values (?, ?)")
+		.run(projectId, "Checkout");
+	old
+		.prepare("insert into minions (id, name, profile) values (?, 'Scout', ?)")
+		.run(agentId, JSON.stringify(profile));
+	old
+		.prepare(
+			"insert into memory_notes (id, minion_id, name, body, updated_at) values (?, ?, 'conventions', 'Tabs.', ?)",
+		)
+		.run(noteId, agentId, at);
+	old
+		.prepare(
+			`insert into runs (id, project_id, repo_kind, repo_key, repo_default_branch, minion_id, minion_name, brief, state, head, started_at, ended_at)
+			values (?, ?, 'github', 'acme/web', 'main', ?, 'Scout', 'add a line', 'succeeded', 'f00d', ?, ?)`,
+		)
+		.run(runId, projectId, agentId, at, at);
+	const chat = old.prepare(
+		`insert into chats (id, title, agent_kind, minion_id, minion_name, status, created_at, updated_at)
+		values (?, ?, ?, ?, ?, 'idle', ?, ?)`,
+	);
+	chat.run(agentChatId, "Scout chat", "minion", agentId, "Scout", at, at);
+	chat.run(companionChatId, "Companion chat", "companion", null, null, at, at);
+	const message = old.prepare(
+		"insert into chat_messages (id, chat_id, role, parts, status, created_at) values (?, ?, ?, ?, 'done', ?)",
+	);
+	const text = (value: string) =>
+		JSON.stringify([{ kind: "text", text: value }]);
+	message.run(randomUUID(), agentChatId, "user", text("first"), at);
+	message.run(randomUUID(), companionChatId, "user", text("hello"), at);
+	message.run(randomUUID(), agentChatId, "assistant", text("second"), at);
+	old
+		.prepare(
+			"insert into events (type, at, data) values ('minion.changed', ?, ?)",
+		)
+		.run(at, JSON.stringify({ minionId: agentId }));
+	old.close();
+
+	const server = await startFresh(dbPath);
+	const api = hc<AppType>(server.url.href).api;
+	const ok = async (
+		response: Promise<{ status: number; json(): Promise<unknown> }>,
+	) => {
+		const answered = await response;
+		if (answered.status !== 200) throw new Error(`answered ${answered.status}`);
+		return await answered.json();
+	};
+
+	expect(await ok(api.agents[":agentId"].$get({ param: { agentId } }))).toEqual(
+		{
+			agent: {
+				id: agentId,
+				name: "Scout",
+				profile,
+				memory: [
+					{ id: noteId, name: "conventions", body: "Tabs.", updatedAt: at },
+				],
+			},
+		},
+	);
+	expect(await ok(api.runs[":runId"].$get({ param: { runId } }))).toMatchObject(
+		{ run: { agent: { id: agentId, name: "Scout" } } },
+	);
+	const agentChat = await ok(
+		api.chats[":chatId"].$get({ param: { chatId: agentChatId } }),
+	);
+	expect(agentChat).toMatchObject({
+		chat: { agent: { kind: "agent", agentId, name: "Scout" } },
+		messages: [
+			{ role: "user", parts: [{ kind: "text", text: "first" }] },
+			{ role: "assistant", parts: [{ kind: "text", text: "second" }] },
+		],
+	});
+	expect(
+		await ok(api.chats[":chatId"].$get({ param: { chatId: companionChatId } })),
+	).toMatchObject({
+		chat: { agent: { kind: "companion" } },
+		messages: [{ parts: [{ kind: "text", text: "hello" }] }],
+	});
+	expect(await readEvents(server.url, { after: 0, count: 1 })).toMatchObject([
+		{ type: "agent.changed", agentId, seq: 1, at },
+	]);
+
+	const note = await api.agents[":agentId"].memory.$post({
+		param: { agentId },
+		json: { name: "Conventions", body: "Spaces." },
+	});
+	expect(note.status, "a migrated note name is still taken").toBe(409);
+});

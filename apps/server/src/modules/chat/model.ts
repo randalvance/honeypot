@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { MinionId } from "../agents/model.ts";
+import { AgentId } from "../agents/model.ts";
 import { ProjectId, RepoKey, type RepoRef } from "../projects/model.ts";
 import type { TranscriptPart } from "../runs/model.ts";
 
@@ -12,8 +12,8 @@ export type ChatMessageId = z.infer<typeof ChatMessageId>;
 export const ChatAgent = z.discriminatedUnion("kind", [
 	z.strictObject({ kind: z.literal("companion") }),
 	z.strictObject({
-		kind: z.literal("minion"),
-		minionId: MinionId,
+		kind: z.literal("agent"),
+		agentId: AgentId,
 		name: z.string().min(1),
 	}),
 ]);
@@ -21,7 +21,7 @@ export type ChatAgent = z.infer<typeof ChatAgent>;
 
 export const ChatAgentInput = z.discriminatedUnion("kind", [
 	z.strictObject({ kind: z.literal("companion") }),
-	z.strictObject({ kind: z.literal("minion"), minionId: MinionId }),
+	z.strictObject({ kind: z.literal("agent"), agentId: AgentId }),
 ]);
 export type ChatAgentInput = z.infer<typeof ChatAgentInput>;
 

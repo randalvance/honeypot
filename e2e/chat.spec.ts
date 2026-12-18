@@ -73,13 +73,13 @@ test("factory starts runs, streams live transcripts, and cancels a held run", as
 		data: { name: "Checkout", repos: ["acme/api"] },
 	});
 	expect(projectResponse.status()).toBe(201);
-	const minionResponse = await request.post("/api/minions", {
+	const agentResponse = await request.post("/api/agents", {
 		data: {
 			name: "Scout",
 			profile: { systemPrompt: "", skills: [], mcpServers: {} },
 		},
 	});
-	expect(minionResponse.status()).toBe(201);
+	expect(agentResponse.status()).toBe(201);
 
 	await page.goto("/factory");
 	await expect(page.getByRole("status", { name: "Event stream" })).toHaveText(

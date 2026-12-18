@@ -24,8 +24,8 @@ export interface Runs {
 	/** Ordered newest `startedAt` first. */
 	list(): Run[];
 	/**
-	 * Checks the project, that the project has the repo by its key, and the minion, and throws `not_found` for a missing one.
-	 * Commits the run as `running`, starts the minion in the background, and returns at once.
+	 * Checks the project, that the project has the repo by its key, and the agent, and throws `not_found` for a missing one.
+	 * Commits the run as `running`, starts the agent in the background, and returns at once.
 	 */
 	start(input: NewRun): Run;
 	/** Throws `not_found` for a missing run. */
@@ -101,7 +101,7 @@ export function createRuns(deps: {
 		});
 		let worktree: Worktree;
 		try {
-			worktree = await worktrees.open(run.id, run.repo, run.minion, signal);
+			worktree = await worktrees.open(run.id, run.repo, run.agent, signal);
 		} catch (error) {
 			return signal.aborted
 				? undefined
@@ -175,7 +175,7 @@ export function createRuns(deps: {
 					message: `the project has no repo ${input.repo}`,
 				});
 			}
-			const minion = agents.getMinion(input.minionId);
+			const agent = agents.getAgent(input.agentId);
 			const id = RunId.parse(randomUUID());
 			db.commit((tx) => {
 				tx.insert(runs)
@@ -185,8 +185,8 @@ export function createRuns(deps: {
 						repoKind: repo.kind,
 						repoKey: repoKey(repo),
 						repoDefaultBranch: repo.defaultBranch,
-						minionId: minion.id,
-						minionName: minion.name,
+						agentId: agent.id,
+						agentName: agent.name,
 						brief: input.brief,
 						state: "running",
 						startedAt: new Date().toISOString(),
@@ -200,7 +200,7 @@ export function createRuns(deps: {
 				run,
 				{
 					runId: id,
-					minion,
+					agent,
 					project: { name: project.name, context: project.context },
 					repo,
 					brief: input.brief,
@@ -335,7 +335,7 @@ function toRun(row: typeof runs.$inferSelect, worktrees: Worktrees): Run {
 		id: row.id,
 		projectId: row.projectId,
 		repo: repoRef(row.repoKind, row.repoKey, row.repoDefaultBranch),
-		minion: { id: row.minionId, name: row.minionName },
+		agent: { id: row.agentId, name: row.agentName },
 		brief: row.brief,
 		branch: runBranch(row.id),
 		worktree: worktrees.locate(row.id).path,

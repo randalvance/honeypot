@@ -1,7 +1,7 @@
 import { z } from "zod";
 
-export const MinionId = z.uuid().brand<"MinionId">();
-export type MinionId = z.infer<typeof MinionId>;
+export const AgentId = z.uuid().brand<"AgentId">();
+export type AgentId = z.infer<typeof AgentId>;
 export const MemoryNoteId = z.uuid().brand<"MemoryNoteId">();
 export type MemoryNoteId = z.infer<typeof MemoryNoteId>;
 
@@ -102,11 +102,11 @@ export const emptyProfile: AgentProfile = {
 	mcpServers: {},
 };
 
-export const MinionInput = z.strictObject({
+export const AgentInput = z.strictObject({
 	name: z.string().trim().min(1).max(80),
 	profile: AgentProfile,
 });
-export type MinionInput = z.infer<typeof MinionInput>;
+export type AgentInput = z.infer<typeof AgentInput>;
 
 export const CompanionInput = z.strictObject({ profile: AgentProfile });
 
@@ -136,12 +136,12 @@ export interface MemoryNote {
 	readonly updatedAt: string;
 }
 
-export interface Minion {
-	readonly id: MinionId;
+export interface Agent {
+	readonly id: AgentId;
 	readonly name: string;
 	readonly profile: AgentProfile;
 	/** Ordered by name. */
 	readonly memory: readonly MemoryNote[];
 }
 
-export type MinionSummary = Pick<Minion, "id" | "name">;
+export type AgentSummary = Pick<Agent, "id" | "name">;

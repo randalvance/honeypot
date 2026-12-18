@@ -120,7 +120,7 @@ export function createClaudeRuntime(deps: {
 			try {
 				signal.throwIfAborted();
 				const plugin = await copySkillsIntoPlugin(
-					session.minion.profile.skills,
+					session.agent.profile.skills,
 					session.scratch,
 					deps.skillsDir,
 				);
@@ -210,7 +210,7 @@ function runOptions(
 	abortController: AbortController,
 	deps: { readonly executablePath?: string },
 ): Options {
-	const { profile } = session.minion;
+	const { profile } = session.agent;
 	return {
 		cwd: session.cwd,
 		...(deps.executablePath === undefined
@@ -321,18 +321,18 @@ async function copySkillsIntoPlugin(
 }
 
 function briefing(session: Session): string {
-	const { minion, project, cwd, branch } = session;
-	const sections = [minion.profile.systemPrompt];
+	const { agent, project, cwd, branch } = session;
+	const sections = [agent.profile.systemPrompt];
 	if (project.context.length > 0) {
 		sections.push(
 			`# Context for the project ${project.name}`,
 			...project.context.map((entry) => `## ${entry.title}\n\n${entry.body}`),
 		);
 	}
-	if (minion.memory.length > 0) {
+	if (agent.memory.length > 0) {
 		sections.push(
 			"# Your memory notes",
-			...minion.memory.map((note) => `## ${note.name}\n\n${note.body}`),
+			...agent.memory.map((note) => `## ${note.name}\n\n${note.body}`),
 		);
 	}
 	sections.push(

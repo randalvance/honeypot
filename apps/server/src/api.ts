@@ -8,14 +8,14 @@ export type {
 } from "./events.ts";
 export type { ApiErrorBody, ApiIssue } from "./http.ts";
 export type {
+	Agent,
+	AgentId,
 	AgentProfile,
+	AgentSummary,
 	Companion,
 	McpServerConfig,
 	MemoryNote,
 	MemoryNoteId,
-	Minion,
-	MinionId,
-	MinionSummary,
 	SkillRef,
 } from "./modules/agents/model.ts";
 export type {

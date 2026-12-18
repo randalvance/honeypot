@@ -6,7 +6,7 @@ import {
 	text,
 	uniqueIndex,
 } from "drizzle-orm/sqlite-core";
-import type { AgentProfile, MemoryNoteId, MinionId } from "./model.ts";
+import type { AgentId, AgentProfile, MemoryNoteId } from "./model.ts";
 
 /** One row at most. Before the first save there is none, and the companion reads as `emptyProfile`. */
 export const companion = sqliteTable(
@@ -18,29 +18,29 @@ export const companion = sqliteTable(
 	() => [check("one_companion", sql`id = 1`)],
 );
 
-export const minions = sqliteTable(
-	"minions",
+export const agents = sqliteTable(
+	"agents",
 	{
-		id: text("id").$type<MinionId>().primaryKey(),
+		id: text("id").$type<AgentId>().primaryKey(),
 		name: text("name").notNull(),
 		profile: text("profile", { mode: "json" }).$type<AgentProfile>().notNull(),
 	},
-	(t) => [uniqueIndex("minions_name").on(sql`lower(${t.name})`)],
+	(t) => [uniqueIndex("agents_name").on(sql`lower(${t.name})`)],
 );
 
 export const memoryNotes = sqliteTable(
 	"memory_notes",
 	{
 		id: text("id").$type<MemoryNoteId>().primaryKey(),
-		minionId: text("minion_id")
-			.$type<MinionId>()
+		agentId: text("agent_id")
+			.$type<AgentId>()
 			.notNull()
-			.references(() => minions.id),
+			.references(() => agents.id),
 		name: text("name").notNull(),
 		body: text("body").notNull(),
 		updatedAt: text("updated_at").notNull(),
 	},
 	(t) => [
-		uniqueIndex("memory_notes_name").on(t.minionId, sql`lower(${t.name})`),
+		uniqueIndex("memory_notes_name").on(t.agentId, sql`lower(${t.name})`),
 	],
 );

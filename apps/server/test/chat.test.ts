@@ -312,7 +312,7 @@ test(
 );
 
 test(
-	"a chat bound to a minion, project, and repo stores their snapshots and rejects invalid inputs",
+	"a chat bound to an agent, project, and repo stores their snapshots and rejects invalid inputs",
 	async () => {
 		const github = await startGitHubStub({
 			"acme/api": { defaultBranch: "main" },
@@ -332,15 +332,15 @@ test(
 		if (projectRes.status !== 201) throw new Error("expected 201");
 		const { project } = await projectRes.json();
 
-		const minionRes = await api.minions.$post({
+		const agentRes = await api.agents.$post({
 			json: {
 				name: "Scout",
 				profile: { systemPrompt: "", skills: [], mcpServers: {} },
 			},
 		});
-		expect(minionRes.status).toBe(201);
-		if (minionRes.status !== 201) throw new Error("expected 201");
-		const { minion } = await minionRes.json();
+		expect(agentRes.status).toBe(201);
+		if (agentRes.status !== 201) throw new Error("expected 201");
+		const { agent } = await agentRes.json();
 
 		const beforeBad = await headSeq(server.url);
 		const repoWithoutProject = await fetch(new URL("/api/chats", server.url), {
@@ -351,21 +351,21 @@ test(
 		expect(repoWithoutProject.status).toBe(400);
 		expect((await errorOf(repoWithoutProject)).code).toBe("invalid_request");
 
-		const missingMinion = await api.chats.$post({
+		const missingAgent = await api.chats.$post({
 			json: {
-				agent: { kind: "minion", minionId: randomUUID() },
+				agent: { kind: "agent", agentId: randomUUID() },
 				message: "hello",
 			},
 		});
-		expect(missingMinion.status).toBe(404);
-		expect((await errorOf(missingMinion)).code).toBe("not_found");
+		expect(missingAgent.status).toBe(404);
+		expect((await errorOf(missingAgent)).code).toBe("not_found");
 		expect(await headSeq(server.url), "rejected calls log nothing").toBe(
 			beforeBad,
 		);
 
 		const created = await api.chats.$post({
 			json: {
-				agent: { kind: "minion", minionId: minion.id },
+				agent: { kind: "agent", agentId: agent.id },
 				projectId: project.id,
 				repo: "acme/api",
 				message: "Inspect checkout",
@@ -375,8 +375,8 @@ test(
 		if (created.status !== 201) throw new Error("expected 201");
 		const { chat } = await created.json();
 		expect(chat.agent).toEqual({
-			kind: "minion",
-			minionId: minion.id,
+			kind: "agent",
+			agentId: agent.id,
 			name: "Scout",
 		});
 		expect(chat.projectId).toBe(project.id);

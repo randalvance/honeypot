@@ -6,12 +6,12 @@ import {
 	sqliteTable,
 	text,
 } from "drizzle-orm/sqlite-core";
-import type { MinionId } from "../agents/model.ts";
+import type { AgentId } from "../agents/model.ts";
 import type { ProjectId, RepoKey, RepoRef } from "../projects/model.ts";
 import { projects } from "../projects/schema.ts";
 import type { RunId, RunState, TranscriptPart } from "./model.ts";
 
-/** No foreign key to minions or project repos, because one would stop the delete of a minion or a repo that a run used. A run keeps its own copy of both. */
+/** No foreign key to agents or project repos, because one would stop the delete of an agent or a repo that a run used. A run keeps its own copy of both. */
 export const runs = sqliteTable(
 	"runs",
 	{
@@ -23,8 +23,8 @@ export const runs = sqliteTable(
 		repoKind: text("repo_kind").$type<RepoRef["kind"]>().notNull(),
 		repoKey: text("repo_key").$type<RepoKey>().notNull(),
 		repoDefaultBranch: text("repo_default_branch").notNull(),
-		minionId: text("minion_id").$type<MinionId>().notNull(),
-		minionName: text("minion_name").notNull(),
+		agentId: text("agent_id").$type<AgentId>().notNull(),
+		agentName: text("agent_name").notNull(),
 		brief: text("brief").notNull(),
 		state: text("state").$type<RunState["kind"]>().notNull(),
 		head: text("head"),

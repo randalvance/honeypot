@@ -1,9 +1,9 @@
 import type {
+	AgentId,
 	Chat,
 	ChatId,
 	ChatMessage,
 	EventOf,
-	MinionId,
 	ProjectId,
 	RunId,
 	ServerEventType,
@@ -39,9 +39,9 @@ export const projectKeys = {
 export const agentKeys = {
 	companion: ["companion"] as const,
 	skills: ["skills"] as const,
-	minions: {
-		list: ["minions", "list"] as const,
-		detail: (id: MinionId) => ["minions", "detail", id] as const,
+	agents: {
+		list: ["agents", "list"] as const,
+		detail: (id: AgentId) => ["agents", "detail", id] as const,
 	},
 };
 
@@ -99,23 +99,23 @@ export const agentQueries = {
 			queryKey: agentKeys.skills,
 			queryFn: async () => (await unwrap(client.api.skills.$get())).skills,
 		}),
-	minions: {
+	agents: {
 		list: () =>
 			queryOptions({
-				queryKey: agentKeys.minions.list,
-				queryFn: async () => (await unwrap(client.api.minions.$get())).minions,
+				queryKey: agentKeys.agents.list,
+				queryFn: async () => (await unwrap(client.api.agents.$get())).agents,
 			}),
-		detail: (id: MinionId) =>
+		detail: (id: AgentId) =>
 			queryOptions({
-				queryKey: agentKeys.minions.detail(id),
+				queryKey: agentKeys.agents.detail(id),
 				queryFn: async () =>
 					(
 						await unwrap(
-							client.api.minions[":minionId"].$get({
-								param: { minionId: id },
+							client.api.agents[":agentId"].$get({
+								param: { agentId: id },
 							}),
 						)
-					).minion,
+					).agent,
 				retry: retryUnlessNotFound,
 			}),
 	},
@@ -184,9 +184,9 @@ export const staleAfter: {
 		projectKeys.repoSources,
 	],
 	"companion.changed": () => [agentKeys.companion],
-	"minion.changed": (event) => [
-		agentKeys.minions.list,
-		agentKeys.minions.detail(event.minionId),
+	"agent.changed": (event) => [
+		agentKeys.agents.list,
+		agentKeys.agents.detail(event.agentId),
 	],
 	"run.changed": (event) => [runKeys.list, runKeys.detail(event.runId)],
 	"run.part": () => [],

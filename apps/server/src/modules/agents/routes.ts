@@ -2,17 +2,17 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { jsonBodyLimit, validate } from "../../http.ts";
 import {
+	AgentId,
+	AgentInput,
 	CompanionInput,
 	MemoryNoteId,
-	MinionId,
-	MinionInput,
 	NoteInput,
 } from "./model.ts";
 import type { SkillsLibrary } from "./skills.ts";
 import type { Agents } from "./store.ts";
 
-const MinionParam = z.object({ minionId: MinionId });
-const NoteParam = z.object({ minionId: MinionId, noteId: MemoryNoteId });
+const AgentParam = z.object({ agentId: AgentId });
+const NoteParam = z.object({ agentId: AgentId, noteId: MemoryNoteId });
 
 export function companionRoute(agents: Agents) {
 	return new Hono()
@@ -23,57 +23,57 @@ export function companionRoute(agents: Agents) {
 		});
 }
 
-export function minionsRoute(agents: Agents) {
+export function agentsRoute(agents: Agents) {
 	return new Hono()
-		.get("/", (c) => c.json({ minions: agents.listMinions() }, 200))
-		.post("/", jsonBodyLimit, validate("json", MinionInput), async (c) =>
-			c.json({ minion: await agents.createMinion(c.req.valid("json")) }, 201),
+		.get("/", (c) => c.json({ agents: agents.listAgents() }, 200))
+		.post("/", jsonBodyLimit, validate("json", AgentInput), async (c) =>
+			c.json({ agent: await agents.createAgent(c.req.valid("json")) }, 201),
 		)
-		.get("/:minionId", validate("param", MinionParam), (c) =>
-			c.json({ minion: agents.getMinion(c.req.valid("param").minionId) }, 200),
+		.get("/:agentId", validate("param", AgentParam), (c) =>
+			c.json({ agent: agents.getAgent(c.req.valid("param").agentId) }, 200),
 		)
 		.put(
-			"/:minionId",
-			validate("param", MinionParam),
+			"/:agentId",
+			validate("param", AgentParam),
 			jsonBodyLimit,
-			validate("json", MinionInput),
+			validate("json", AgentInput),
 			async (c) => {
-				const { minionId } = c.req.valid("param");
-				const minion = await agents.saveMinion(minionId, c.req.valid("json"));
-				return c.json({ minion }, 200);
+				const { agentId } = c.req.valid("param");
+				const agent = await agents.saveAgent(agentId, c.req.valid("json"));
+				return c.json({ agent }, 200);
 			},
 		)
-		.delete("/:minionId", validate("param", MinionParam), (c) => {
-			agents.deleteMinion(c.req.valid("param").minionId);
+		.delete("/:agentId", validate("param", AgentParam), (c) => {
+			agents.deleteAgent(c.req.valid("param").agentId);
 			return c.body(null, 204);
 		})
 		.post(
-			"/:minionId/memory",
-			validate("param", MinionParam),
+			"/:agentId/memory",
+			validate("param", AgentParam),
 			jsonBodyLimit,
 			validate("json", NoteInput),
 			(c) => {
-				const { minionId } = c.req.valid("param");
+				const { agentId } = c.req.valid("param");
 				return c.json(
-					{ note: agents.addNote(minionId, c.req.valid("json")) },
+					{ note: agents.addNote(agentId, c.req.valid("json")) },
 					201,
 				);
 			},
 		)
 		.put(
-			"/:minionId/memory/:noteId",
+			"/:agentId/memory/:noteId",
 			validate("param", NoteParam),
 			jsonBodyLimit,
 			validate("json", NoteInput),
 			(c) => {
-				const { minionId, noteId } = c.req.valid("param");
-				const note = agents.editNote(minionId, noteId, c.req.valid("json"));
+				const { agentId, noteId } = c.req.valid("param");
+				const note = agents.editNote(agentId, noteId, c.req.valid("json"));
 				return c.json({ note }, 200);
 			},
 		)
-		.delete("/:minionId/memory/:noteId", validate("param", NoteParam), (c) => {
-			const { minionId, noteId } = c.req.valid("param");
-			agents.deleteNote(minionId, noteId);
+		.delete("/:agentId/memory/:noteId", validate("param", NoteParam), (c) => {
+			const { agentId, noteId } = c.req.valid("param");
+			agents.deleteNote(agentId, noteId);
 			return c.body(null, 204);
 		});
 }
