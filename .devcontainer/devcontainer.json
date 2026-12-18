@@ -10,7 +10,7 @@
 		"-p",
 		"127.0.0.1:5173-5179:5173",
 		"-p",
-		"127.0.0.1:5180-5189:5180",
+		"127.0.0.1:5190-5199:5190",
 		"-p",
 		"127.0.0.1:6006-6015:6006"
 	],
@@ -22,6 +22,7 @@
 		"source=honeypot-${devcontainerId}-ui-node-modules,target=${localWorkspaceFolder}/libs/ui/node_modules,type=volume"
 	],
 	"containerEnv": {
+		"HONEYPOT_DEV_HOST": "0.0.0.0",
 		"npm_config_store_dir": "${localWorkspaceFolder}/node_modules/.pnpm-store"
 	},
 	"remoteEnv": {

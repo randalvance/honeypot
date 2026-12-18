@@ -18,7 +18,7 @@
 		"build": "vite build && tsc -p tsconfig.lib.json && node scripts/rewrite-dts-aliases.mjs dist/types",
 		"typecheck": "tsc -p tsconfig.json",
 		"test": "node scripts/check-contrast.mjs && vitest run",
-		"storybook": "storybook dev --port 6006 --host 0.0.0.0 --no-open --ci",
+		"storybook": "storybook dev --port 6006 --host ${HONEYPOT_DEV_HOST:-127.0.0.1} --no-open --ci",
 		"build-storybook": "storybook build --output-dir storybook-static",
 		"design-system": "node design-system/build.mjs && node design-system/check.mjs"
 	},

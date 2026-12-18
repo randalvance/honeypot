@@ -10,18 +10,22 @@ The design lives in this repo too. [The Primepaw design system](design-system/RE
 
 ## Develop
 
-You need Docker and the devcontainer CLI (`npm install --global @devcontainers/cli`). The container provides Node 22 and pnpm 10. The stack and its reasons are in [ADR 0001](docs/adr/0001-stack.md).
+You need Node 22.22 or later (`.nvmrc` names the major version), `git`, and the pnpm version that the `packageManager` field in `package.json` pins. Corepack ships with Node and provides that pnpm: run `corepack enable pnpm` once. `better-sqlite3` is a native module. When it has no prebuilt binary for your Node version, the install compiles it, which on macOS needs the Xcode Command Line Tools. The stack and its reasons are in [ADR 0001](docs/adr/0001-stack.md).
 
-Run every command inside the dev container. The devcontainer CLI starts it on your active Docker context, and `scripts/devcontainer.sh` runs commands in it:
+Run every command from the repo root, on your own machine:
 
 ```sh
-scripts/devcontainer.sh up
-scripts/devcontainer.sh pnpm dev
+pnpm install
+pnpm dev
 ```
 
-`pnpm dev` starts the web app on `http://localhost:5173` and the server on port 4317 inside the container. The web app sends `/api` requests to the server. The dev container publishes the web app, the prototype, and Storybook on `localhost`. When another checkout's container already holds one of those ports, Docker gives this container the next free port in the range that `.devcontainer/devcontainer.json` lists, and `docker ps` shows which one. The development database is `apps/server/.data/honeypot.db`. Set `HONEYPOT_DB_PATH` to use a different file. Agent profiles pick skills from the skills library, a `skills` folder next to the database that holds one Agent Skills folder per skill. Set `HONEYPOT_SKILLS_DIR` to use a different folder. The server checks each project repo against GitHub with `GITHUB_TOKEN`, or with `gh auth token` when that is unset. Set `GITHUB_API_URL` for GitHub Enterprise.
+`pnpm dev` starts the web app on `http://localhost:5173` and the server on `http://127.0.0.1:4317`. The web app sends `/api` requests to the server. Set `HONEYPOT_WEB_PORT` in your shell to move the web app, and edit `HONEYPOT_PORT` in the root `.env` to move the server. The web app, the prototype, and Storybook listen on `127.0.0.1` only. Set `HONEYPOT_DEV_HOST=0.0.0.0` to reach them from another machine. The tests need Chromium, which `pnpm exec playwright install chromium` downloads once.
 
-A run clones its project repo into a `workspace` folder next to the database and works in its own git worktree and branch there. Set `HONEYPOT_WORKSPACE_DIR` to use a different folder. Repos clone from `https://github.com`. Set `GITHUB_SERVER_URL` for GitHub Enterprise. Runs and multi-turn chats use the Claude Agent SDK, which accepts either `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN`, and the dev container passes both in from your shell. Set `HONEYPOT_CLAUDE_PATH` to use a custom Claude Code binary. Both runs and chats stream text, reasoning, and tool calls over `/api/events` as `run.part` and `chat.part`, and chats resume their Claude session across follow-up turns. Set `HONEYPOT_RUNTIME=stub` to run minions and chats with the stub the tests use. [ADR 0003](docs/adr/0003-agent-runtime.md) says how runs and chats work.
+`pnpm-workspace.yaml` sets `minimumReleaseAge` to 10080 minutes, so pnpm refuses a package version published less than 7 days ago. Do not lower it.
+
+The development database is `apps/server/.data/honeypot.db`. Set `HONEYPOT_DB_PATH` to use a different file. Agent profiles pick skills from the skills library, a `skills` folder next to the database that holds one Agent Skills folder per skill. Set `HONEYPOT_SKILLS_DIR` to use a different folder. The server checks each project repo against GitHub with `GITHUB_TOKEN`, or with `gh auth token` when that is unset. Set `GITHUB_API_URL` for GitHub Enterprise.
+
+A run clones its project repo into a `workspace` folder next to the database and works in its own git worktree and branch there. Set `HONEYPOT_WORKSPACE_DIR` to use a different folder. Repos clone from `https://github.com`. Set `GITHUB_SERVER_URL` for GitHub Enterprise. Runs and multi-turn chats use the Claude Agent SDK, which accepts either `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN`, and the server reads them from the shell that runs `pnpm dev`. With neither set, runs and chats use the Claude Code login on this machine and keep their session files in its config folder, so sign in once with `claude`. A chat resumes only under the sign-in it started with. Set `HONEYPOT_CLAUDE_PATH` to use a custom Claude Code binary. Both runs and chats stream text, reasoning, and tool calls over `/api/events` as `run.part` and `chat.part`, and chats resume their Claude session across follow-up turns. Set `HONEYPOT_RUNTIME=stub` to run minions and chats with the stub the tests use. [ADR 0003](docs/adr/0003-agent-runtime.md) says how runs and chats work.
 
 | Command | What it runs |
 | --- | --- |
@@ -31,9 +35,15 @@ A run clones its project repo into a `workspace` folder next to the database and
 | `pnpm db:check` | Fails if a schema change has no migration |
 | `pnpm smoke` | The Playwright browser tests. Playwright runs Vite on port 5273, and each test starts its own server on port 4417 with a fresh database and a local GitHub stub |
 | `pnpm storybook` | Storybook for `libs/ui` on `http://localhost:6006` |
-| `pnpm prototype` | The prototype on `http://localhost:5180` |
+| `pnpm prototype` | The prototype on `http://localhost:5190` |
 | `pnpm design-system` | Rebuilds the generated files in `design-system/` from `libs/ui` and renders every preview. CI fails when the committed files differ from a fresh build |
 
 [Nx](https://nx.dev) runs each project's `package.json` scripts as tasks. The projects are the two apps, `@primepaw/ui`, and `@primepaw/prototype`. Nx caches `typecheck`, `test`, `db:check`, `build`, and `build-storybook`, so a rerun with no file changes replays the stored result. Nx hides the output of a task that passes. Add `--output-style=static` to see it. To run one project's script, use `pnpm nx run <project>:<script>`, such as `pnpm nx run @honeypot/server:test`. [ADR 0002](docs/adr/0002-nx.md) says why.
 
 After you change a table in a `schema.ts` file, run `pnpm nx run @honeypot/server:db:generate` and commit the new migration.
+
+### Dev container (optional)
+
+The repo also runs in a dev container, which provides Node 22, pnpm, and Chromium on Linux. You need Docker and the devcontainer CLI (`npm install --global @devcontainers/cli`). `scripts/devcontainer.sh up` starts the container on your active Docker context, and `scripts/devcontainer.sh <command>` runs a command in it, such as `scripts/devcontainer.sh pnpm dev`. The container receives `GITHUB_TOKEN` (or the host's `gh` login), `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, and your git name and email from the host shell.
+
+The container keeps its own `node_modules` and pnpm store in Docker volumes, so it and the host never share an install. It publishes the web app, the prototype, and Storybook on `localhost`. When another process already holds one of those ports, Docker gives the container the next free port in the range that `.devcontainer/devcontainer.json` lists, and `docker ps` shows which one. Run the host's dev servers or the container's, not both from one checkout, because both use the same database file.

@@ -10,13 +10,13 @@ The repo is the source of truth. `design-system/` mirrors the artifact's `projec
 ## 1. Build
 
 ```bash
-scripts/devcontainer.sh pnpm design-system
+pnpm design-system
 ```
 
 This writes `components/bundle.js`, `bundle.css`, `lib/`, `index.d.ts`, `tokens.json` (colors, radii, fonts, `meta`) and `tokens.css`, then renders every preview in headless Chromium and fails on an error. Follow `AGENTS.md` for the container. If Playwright's browser is missing:
 
 ```bash
-scripts/devcontainer.sh pnpm exec playwright install --with-deps chromium
+pnpm exec playwright install chromium
 ```
 
 Read the output. A token the CSS added gets an empty `usage` in `design-system/tokens.json`: write one. A token the CSS dropped is reported: ask before removing it. Check other themes with `node design-system/check.mjs --theme <id>` from `libs/ui`.
@@ -36,7 +36,7 @@ Use the claude-artifacts tools on slug `5H2XcnffC5FCoSaVbk7TEF`. Each `design-sy
 3. `publish_files` with `base_version` from step 1, `mode: "patch"`, and one entry per file (`as: "project/<path>"`, `path`: its absolute path). A file deleted from `design-system/` goes in `remove`.
 4. Last, the index. `read_file` `project/design-system.json` again right before writing it, and change only:
    - `"editing": "code"` (keep it: it is what makes the page read-only)
-   - `libraries[].version`: the React version the bundle was built with (`scripts/devcontainer.sh node -p "require('./libs/ui/node_modules/react/package.json').version"`)
+   - `libraries[].version`: the React version the bundle was built with (`node -p "require('./libs/ui/node_modules/react/package.json').version"`)
    - `assetGroups` records for any upload from step 2, and `order` if icons were added or removed
    - `lastChange`: `by` the git user's name, `at` now (ISO-8601), `via` `"Claude Code · honeypot@<short sha>"`, `note` one line on what changed
 

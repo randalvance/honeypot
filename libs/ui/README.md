@@ -25,15 +25,15 @@ Anything that composes these around a domain concept lives in the app that uses 
 
 ## Commands
 
-Run these inside the dev container (see the root `AGENTS.md`):
+Run these from the repo root:
 
 ```bash
-scripts/devcontainer.sh pnpm storybook                              # http://localhost:6006
-scripts/devcontainer.sh pnpm nx run @primepaw/ui:build-storybook    # static build in libs/ui/storybook-static
-scripts/devcontainer.sh pnpm nx run @primepaw/ui:build              # library build in libs/ui/dist
-scripts/devcontainer.sh pnpm nx run @primepaw/ui:typecheck
-scripts/devcontainer.sh pnpm nx run @primepaw/ui:test               # the contrast check, then every story as a test
-scripts/devcontainer.sh pnpm design-system                          # rebuilds ../../design-system
+pnpm storybook                              # http://localhost:6006
+pnpm nx run @primepaw/ui:build-storybook    # static build in libs/ui/storybook-static
+pnpm nx run @primepaw/ui:build              # library build in libs/ui/dist
+pnpm nx run @primepaw/ui:typecheck
+pnpm nx run @primepaw/ui:test               # the contrast check, then every story as a test
+pnpm design-system                          # rebuilds ../../design-system
 ```
 
 `build` writes `dist/index.js` (ESM, all dependencies external), `dist/styles.css` (precompiled, with the fonts inlined) and type declarations in `dist/types`. The apps in this repo import the library's source, so they do not need this build.
@@ -78,9 +78,9 @@ Current exemptions:
 `libs/ui/components.json` points the shadcn CLI at this library. Pass `--cwd libs/ui`:
 
 ```bash
-scripts/devcontainer.sh pnpm exec shadcn add progress --cwd libs/ui
-scripts/devcontainer.sh pnpm exec shadcn add @ai-elements/sources --cwd libs/ui
-scripts/devcontainer.sh pnpm exec shadcn add button --cwd libs/ui --diff src/components/ui/button.tsx   # compare with upstream
+pnpm exec shadcn add progress --cwd libs/ui
+pnpm exec shadcn add @ai-elements/sources --cwd libs/ui
+pnpm exec shadcn add button --cwd libs/ui --diff src/components/ui/button.tsx   # compare with upstream
 ```
 
 Always pass `--cwd libs/ui`. Neither app has a `components.json` of its own: both import everything from `@primepaw/ui`.
@@ -164,6 +164,6 @@ It then renders every `components/<Name>/preview.html` in headless Chromium (`de
 ## Notes
 
 - A version that an app also uses comes from the catalog in `pnpm-workspace.yaml`, so pnpm resolves the apps and the library to the same copies.
-- `libs/ui/node_modules` holds pnpm's symlinks. The dev container keeps it in its own volume, like the root `node_modules`.
+- `libs/ui/node_modules` holds pnpm's symlinks. The optional dev container keeps it in its own volume, like the root `node_modules`.
 - The repo compiles with TypeScript 7 (`@typescript/native`, which provides `tsc`). The `typescript` package is TypeScript 6, because Storybook's props tables and `design-system/write-types.mjs` need the TypeScript JS API, which TS 7 doesn't have.
 - The Nx targets are the scripts in `package.json`, as [ADR 0002](../../docs/adr/0002-nx.md) sets out.

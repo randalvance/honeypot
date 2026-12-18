@@ -284,9 +284,16 @@ function agentEnv(
 	return {
 		...inherited,
 		...extra,
-		CLAUDE_CONFIG_DIR: join(scratch, "claude"),
+		// Claude Code keeps its login under its config folder's name, so a folder of the agent's own has no login.
+		...(hasClaudeCredential(inherited)
+			? { CLAUDE_CONFIG_DIR: join(scratch, "claude") }
+			: {}),
 		CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
 	};
+}
+
+export function hasClaudeCredential(env: NodeJS.ProcessEnv): boolean {
+	return Boolean(env.ANTHROPIC_API_KEY || env.CLAUDE_CODE_OAUTH_TOKEN);
 }
 
 async function copySkillsIntoPlugin(

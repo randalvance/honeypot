@@ -2,6 +2,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { loadGitHubToken } from "./modules/projects/github.ts";
+import { hasClaudeCredential } from "./modules/runs/claude.ts";
 import { RuntimeConfig } from "./modules/runs/runtime.ts";
 import { start } from "./server.ts";
 
@@ -37,13 +38,9 @@ if (!runtime.success) {
 		`HONEYPOT_RUNTIME and HONEYPOT_STUB_GATE_DIR: ${z.prettifyError(runtime.error)}`,
 	);
 }
-if (
-	runtime.data.kind === "claude" &&
-	!process.env.ANTHROPIC_API_KEY &&
-	!process.env.CLAUDE_CODE_OAUTH_TOKEN
-) {
+if (runtime.data.kind === "claude" && !hasClaudeCredential(process.env)) {
 	console.warn(
-		"no ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN: runs and chats will fail. Set one, or set HONEYPOT_RUNTIME=stub.",
+		"no ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN: runs and chats use this machine's Claude Code login and its config folder, and fail when it is not signed in. Sign in with `claude`, set one of the variables, or set HONEYPOT_RUNTIME=stub.",
 	);
 }
 

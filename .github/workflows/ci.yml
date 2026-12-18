@@ -42,7 +42,7 @@ jobs:
         run: |
           pnpm design-system
           if [ -n "$(git status --porcelain -- design-system)" ]; then
-            echo "::error::design-system/ is out of date with libs/ui. Run 'scripts/devcontainer.sh pnpm design-system' and commit the output."
+            echo "::error::design-system/ is out of date with libs/ui. Run 'pnpm design-system' and commit the output."
             git status --short -- design-system
             exit 1
           fi
