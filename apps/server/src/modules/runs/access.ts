@@ -103,14 +103,17 @@ function deny(
 	};
 }
 
-/** The fixed folder a glob pattern starts from, or undefined when the pattern climbs with `..` after a wildcard. */
+/**
+ * The fixed folder a glob pattern starts from. Undefined when the part after the first wildcard can leave that folder:
+ * it climbs with `..`, or a brace holds an absolute or home path.
+ */
 function globStart(pattern: string): string | undefined {
 	const segments = expandHome(pattern).split("/");
 	const firstWild = segments.findIndex((segment) => /[*?[\]{}]/.test(segment));
 	const fixed =
 		firstWild === -1 ? segments.slice(0, -1) : segments.slice(0, firstWild);
 	const rest = firstWild === -1 ? [] : segments.slice(firstWild);
-	if (rest.includes("..")) return undefined;
+	if (/\.\.|[{,][/~]/.test(rest.join("/"))) return undefined;
 	return fixed.join("/") || (pattern.startsWith("/") ? "/" : ".");
 }
 

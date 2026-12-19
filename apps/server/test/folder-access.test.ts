@@ -109,6 +109,9 @@ test("a file tool reaches nothing outside the folders, by absolute path, `..`, `
 	expect(check("Glob", { pattern: "../outside/*" })).toBe("deny");
 	expect(check("Glob", { pattern: "~/.ssh/*" })).toBe("deny");
 	expect(check("Glob", { pattern: "*/../../outside/*" })).toBe("deny");
+	expect(check("Glob", { pattern: `{src,${outside}}/*` })).toBe("deny");
+	expect(check("Glob", { pattern: "{src,~/.ssh}/*" })).toBe("deny");
+	expect(check("Glob", { pattern: "{src,..}/*" })).toBe("deny");
 
 	const denied = checkFileTool(
 		{ write: [own], read: [project], commands: { read: [], write: [] } },
