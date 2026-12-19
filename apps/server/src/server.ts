@@ -1,8 +1,9 @@
 import { once } from "node:events";
 import { mkdirSync } from "node:fs";
 import { createServer, type Server, type ServerResponse } from "node:http";
-import { dirname } from "node:path";
+import { dirname, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
 import { getRequestListener } from "@hono/node-server";
 import { createApp } from "./app.ts";
 import { createBroadcast } from "./broadcast.ts";
@@ -52,6 +53,12 @@ export async function start(config: Config): Promise<RunningServer> {
 	const boards = createBoards({ db, projects, github });
 	const library = createSkillsLibrary(config.skillsDir);
 	const agents = createAgents({ db, library });
+	const hiddenDirs = [
+		dirname(config.dbPath),
+		config.skillsDir,
+		config.workspaceDir,
+		checkoutDir,
+	].map((dir) => resolve(dir));
 	const runs = createRuns({
 		db,
 		projects,
@@ -60,6 +67,7 @@ export async function start(config: Config): Promise<RunningServer> {
 		workspaceDir: config.workspaceDir,
 		serverUrl: config.github.serverUrl,
 		skillsDir: config.skillsDir,
+		hiddenDirs,
 		runtime: config.runtime,
 	});
 	const chats = createChats({
@@ -69,6 +77,7 @@ export async function start(config: Config): Promise<RunningServer> {
 		boards,
 		workspaceDir: config.workspaceDir,
 		skillsDir: config.skillsDir,
+		hiddenDirs,
 		runtime: config.runtime,
 	});
 	const handle = getRequestListener(
@@ -125,6 +134,9 @@ export async function start(config: Config): Promise<RunningServer> {
 }
 
 const flushLimitMs = 1000;
+
+/** The Honeypot checkout this server runs from. It can hold a `.env` file with tokens. */
+const checkoutDir = fileURLToPath(new URL("../../..", import.meta.url));
 
 function listen(http: Server, port: number): Promise<number> {
 	return new Promise((resolve, reject) => {

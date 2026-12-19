@@ -4,6 +4,7 @@ import { join, resolve } from "node:path";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import type { Database, Reader } from "../../db.ts";
 import type { ServerEvent } from "../../events.ts";
+import { agentGitEnv } from "../../git.ts";
 import { ApiError, notFound } from "../../http.ts";
 import { emptyProfile, type MemoryNote } from "../agents/model.ts";
 import type { Agents } from "../agents/store.ts";
@@ -64,11 +65,15 @@ export function createChats(deps: {
 	readonly boards: Boards;
 	readonly workspaceDir: string;
 	readonly skillsDir: string;
+	readonly hiddenDirs: readonly string[];
 	readonly runtime: RuntimeConfig;
 }): Chats {
 	const { db, projects, agents, boards } = deps;
 	const workspaceRoot = resolve(deps.workspaceDir);
-	const runtime = createRuntime(deps.runtime, { skillsDir: deps.skillsDir });
+	const runtime = createRuntime(deps.runtime, {
+		skillsDir: deps.skillsDir,
+		hiddenDirs: deps.hiddenDirs,
+	});
 	const live = new Map<
 		ChatId,
 		{ readonly controller: AbortController; readonly settled: Promise<void> }
@@ -217,8 +222,14 @@ export function createChats(deps: {
 				chatId: chat.id,
 				cwd,
 				scratch,
+				access: {
+					write: [cwd],
+					read: chat.repo?.kind === "local" ? [chat.repo.path] : [],
+					commands: { read: [], write: [] },
+				},
 				...(repoPath === undefined ? {} : { repoPath }),
 				gitEnv: {
+					...agentGitEnv(),
 					GIT_CEILING_DIRECTORIES: chatDir,
 					// `git status` otherwise rewrites the index of the folder it reads.
 					GIT_OPTIONAL_LOCKS: "0",

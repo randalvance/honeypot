@@ -82,6 +82,7 @@ export function createStubRuntime(config: {
 					name: "Read",
 					input: {
 						cwd: turn.cwd,
+						access: turn.access,
 						...(turn.repoPath === undefined ? {} : { repoPath: turn.repoPath }),
 					},
 				});

@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { Agent, McpServerConfig, SkillRef } from "../agents/model.ts";
 import type { ChatId } from "../chat/model.ts";
 import type { Project, RepoRef } from "../projects/model.ts";
+import type { FolderAccess } from "./access.ts";
 import type { RunId, TranscriptPart } from "./model.ts";
 import { createStubRuntime } from "./stub.ts";
 
@@ -89,6 +90,8 @@ export interface Session {
 	readonly branch: string;
 	/** The run's own folder outside the worktree, for agent config. It stays with the run. */
 	readonly scratch: string;
+	/** The only folders the agent may touch. */
+	readonly access: FolderAccess;
 	/** The identity and no-signing variables for any git the agent runs. */
 	readonly gitEnv: Readonly<Record<string, string>>;
 	readonly agent: Agent;
@@ -108,6 +111,8 @@ export interface ChatTurn {
 	/** The chat's own empty folder. It is never a repo, so the Claude session it keys stays resumable. */
 	readonly cwd: string;
 	readonly scratch: string;
+	/** The only folders the agent may touch. */
+	readonly access: FolderAccess;
 	/** The local repo the chat was started on. The agent may read it and run `git status`, `diff`, and `log` on it, and may not change it. The chats store leaves it out for a path that a permission rule would not take literally. */
 	readonly repoPath?: string;
 	/** Variables for any git the agent runs. They stop git in `cwd` from finding a repo in a parent folder and from writing to a repo it only reads. */
@@ -145,12 +150,17 @@ export interface RuntimeAdapter {
 
 export function createRuntime(
 	config: RuntimeConfig,
-	deps: { readonly skillsDir: string },
+	deps: {
+		readonly skillsDir: string;
+		/** Folders no agent reads unless its `FolderAccess` names a folder inside: Honeypot's data, workspace, and checkout. */
+		readonly hiddenDirs: readonly string[];
+	},
 ): RuntimeAdapter {
 	switch (config.kind) {
 		case "claude": {
 			const claudeDeps = {
 				skillsDir: deps.skillsDir,
+				hiddenDirs: deps.hiddenDirs,
 				...(config.executablePath === undefined
 					? {}
 					: { executablePath: config.executablePath }),

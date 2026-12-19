@@ -430,6 +430,11 @@ test(
 				result: parts.find((part) => part.kind === "tool_result"),
 			};
 		};
+		const accessOf = (call: Awaited<ReturnType<typeof workspaceOf>>["call"]) =>
+			(call?.kind === "tool_call" ? call.input : {}) as {
+				cwd?: string;
+				access?: { write: string[]; read: string[] };
+			};
 
 		const onRepo = await workspaceOf({
 			projectId: project.id,
@@ -437,6 +442,15 @@ test(
 			message: "What's in this repo?",
 		});
 		expect(onRepo.call).toMatchObject({ input: { repoPath: repo.path } });
+		const { cwd } = accessOf(onRepo.call);
+		expect(
+			accessOf(onRepo.call).access,
+			"the chat writes only its own folder and reads only the project's",
+		).toEqual({
+			write: [cwd],
+			read: [repo.path],
+			commands: { read: [], write: [] },
+		});
 		expect(onRepo.result).toMatchObject({
 			output: expect.stringMatching(/outside any Git repo$/),
 		});
@@ -462,6 +476,11 @@ test(
 		).not.toMatchObject({ input: { repoPath: expect.anything() } });
 
 		const onNothing = await workspaceOf({ message: "hello" });
+		expect(accessOf(onNothing.call).access).toMatchObject({ read: [] });
+		expect(
+			accessOf(onNothing.call).access?.write,
+			"each chat has a folder of its own",
+		).not.toEqual([cwd]);
 		expect(
 			onNothing.call,
 			"a chat with no repo is given no folder",
