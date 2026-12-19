@@ -5,6 +5,7 @@ import type {
 	ChatId,
 	ChatMessage,
 	ChatStatus,
+	PermissionRequest,
 	ProjectId,
 	RepoKey,
 } from "@honeypot/server/api";
@@ -45,14 +46,19 @@ import {
 	agentQueries,
 	chatKeys,
 	chatQueries,
+	permissionQueries,
 	projectQueries,
 } from "@/lib/queries";
+import { useConflictNotice } from "@/permissions/conflict-notice";
+import { RequestCard } from "@/permissions/request-card";
+import { decisionNotes } from "@/permissions/words";
 import { FormError } from "@/projects/form-error";
 import { repoKey } from "@/projects/repos";
 
 const chatStatusLabel: Record<ChatStatus, string> = {
 	idle: "Idle",
 	running: "Running",
+	waiting: "Waiting for you",
 	failed: "Failed",
 };
 
@@ -62,6 +68,7 @@ const chatStatusVariant: Record<
 > = {
 	idle: "secondary",
 	running: "default",
+	waiting: "default",
 	failed: "destructive",
 };
 
@@ -309,6 +316,11 @@ export function ChatThread() {
 function ChatThreadView({ chatId }: { chatId: ChatId }) {
 	const queryClient = useQueryClient();
 	const detail = useQuery(chatQueries.detail(chatId));
+	const requests = useQuery(permissionQueries.ofChat(chatId));
+	const { notice, onConflict } = useConflictNotice();
+	const decisions = useQuery(
+		permissionQueries.decisions({ chatId, limit: 200 }),
+	);
 	const sendMessage = useMutation({
 		mutationFn: async (message: string) =>
 			await unwrap(
@@ -342,7 +354,12 @@ function ChatThreadView({ chatId }: { chatId: ChatId }) {
 	if (!detail.data) return <p className="text-muted-foreground">Loading…</p>;
 
 	const { chat, messages } = detail.data;
-	const isRunning = chat.status === "running";
+	const isWaiting = chat.status === "waiting";
+	const isRunning = chat.status === "running" || isWaiting;
+	const waiting = (requests.data as PermissionRequest[] | undefined)?.find(
+		(request) => request.state.kind === "waiting",
+	);
+	const notes = decisionNotes(decisions.data ?? []);
 
 	return (
 		<div className="flex min-h-0 flex-1 flex-col gap-4">
@@ -370,12 +387,26 @@ function ChatThreadView({ chatId }: { chatId: ChatId }) {
 			<Conversation className="min-h-0 flex-1">
 				<ConversationContent className="mx-auto w-full max-w-3xl gap-6 px-2 py-4">
 					{messages.map((message) => (
-						<ChatMessageRow key={message.id} message={message} />
+						<ChatMessageRow
+							key={message.id}
+							message={message}
+							notes={notes}
+							paused={isWaiting}
+						/>
 					))}
+					{waiting && (
+						<RequestCard
+							key={waiting.id}
+							request={waiting}
+							shortcut
+							onConflict={onConflict}
+						/>
+					)}
 				</ConversationContent>
 				<ConversationScrollButton />
 			</Conversation>
 			<div className="mx-auto flex w-full max-w-3xl flex-col gap-2">
+				{notice}
 				<FormError error={sendMessage.error ?? stopTurn.error} />
 				<PromptInputProvider>
 					<PromptInput
@@ -388,7 +419,12 @@ function ChatThreadView({ chatId }: { chatId: ChatId }) {
 					>
 						<PromptInputBody>
 							<PromptInputTextarea
-								placeholder="Message Claude…"
+								placeholder={
+									isWaiting
+										? "Answer the request above to carry on…"
+										: "Message Claude…"
+								}
+								disabled={isWaiting}
 								onKeyDown={(event) => {
 									if (
 										(isRunning || sendMessage.isPending) &&
@@ -424,7 +460,16 @@ function ChatThreadView({ chatId }: { chatId: ChatId }) {
 	);
 }
 
-function ChatMessageRow({ message }: { message: ChatMessage }) {
+function ChatMessageRow({
+	message,
+	notes,
+	paused,
+}: {
+	message: ChatMessage;
+	notes: ReadonlyMap<string, string>;
+	/** The chat waits for an answer, so nothing is streaming. */
+	paused: boolean;
+}) {
 	if (message.role === "user") {
 		return (
 			<Message from="user">
@@ -442,7 +487,8 @@ function ChatMessageRow({ message }: { message: ChatMessage }) {
 				) : (
 					<TranscriptParts
 						parts={message.parts}
-						streaming={message.status === "streaming"}
+						streaming={message.status === "streaming" && !paused}
+						notes={notes}
 					/>
 				)}
 				{message.status === "stopped" && (

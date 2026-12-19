@@ -1,6 +1,6 @@
 # ADR 0006: An agent reaches only its own folders, and the operating system enforces it
 
-- Status: accepted
+- Status: accepted. [ADR 0007](0007-agent-permissions.md) replaces the tool rules named here with a permission check. The folders, the sandbox, and the closed network stay as written.
 - Date: 2026-12-19
 
 ## Context
@@ -26,8 +26,8 @@ Each run and each chat turn carries a `FolderAccess`, and two layers enforce it.
 | The shape | `FolderAccess` in `modules/runs/access.ts` lists the folders an agent reads and writes, the folders it only reads, and git's own storage, which only its commands reach. The store that starts the agent builds it, so an adapter decides nothing about which folders. |
 | A chat | It writes its own working folder, `<workspace>/chats/chat-<id>/cwd`. It reads that folder and, on a local repo, the project's folder. The project folder stays read-only. |
 | A run | It reads and writes its worktree. Its commands also write the four places in Honeypot's clone that `git add` and `git commit` need on the run's branch: the worktree's admin folder, `objects`, and the `honeypot` folders under `refs/heads` and `logs/refs/heads`. Its commands read the rest of that clone. The clone's `config` and `hooks` stay closed, because git runs programs they name. |
-| Commands | The Claude Agent SDK's sandbox runs every Bash command and its child processes: Seatbelt on macOS, bubblewrap on Linux. Reading is denied in the home folder and in Honeypot's data folder, workspace, skills library, and checkout, and allowed again in the agent's folders. Writing is allowed only in the folders the agent writes. The tool rules stay as a second layer, so a sandboxed command still needs an allow rule (`autoAllowBashIfSandboxed: false`), and no command leaves the sandbox (`allowUnsandboxedCommands: false`). |
-| File tools | Claude Code runs Read, Edit, Write, Glob, and Grep itself, so the sandbox does not cover them. No rule allows a file tool by name now, so `acceptEdits` approves them in the session's working folders only. A `PreToolUse` hook also checks each call with `checkFileTool`. It resolves `..` and symlinks, denies a path outside the folders with a reason that names the folders, and allows a read in a read-only folder. A hook that fails blocks the call. |
+| Commands | The Claude Agent SDK's sandbox runs every Bash command and its child processes: Seatbelt on macOS, bubblewrap on Linux. Reading is denied in the home folder and in Honeypot's data folder, workspace, skills library, and checkout, and allowed again in the agent's folders. Writing is allowed only in the folders the agent writes. The permission check of ADR 0007 is a second layer, so a sandboxed command still needs it to allow the call (`autoAllowBashIfSandboxed: false`), and no command leaves the sandbox (`allowUnsandboxedCommands: false`). |
+| File tools | Claude Code runs Read, Edit, Write, Glob, and Grep itself, so the sandbox does not cover them. The `PreToolUse` hook checks each call with `checkFileTool` before any permission of ADR 0007 is read, so no level, rule, or approval reaches a path outside the folders. It resolves `..` and symlinks, denies a path outside the folders with a reason that names the folders, and allows a read in a read-only folder. A hook that fails blocks the call. |
 | No sandbox | `failIfUnavailable: true` makes Claude Code end the session with an error when the sandbox cannot start. The run or the chat fails with that message, which names the missing programs. Honeypot never runs an agent's command without the sandbox. |
 | Environment | Claude Code keeps the server's environment, because it signs in with it. The sandbox removes every inherited variable from the agent's commands except `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `LANG`, `LC_*`, `TERM`, `TZ`, and `TMPDIR`, and the git variables Honeypot sets. |
 | The agent's git | It reads no config, ignore file, or attributes file from the home folder (`GIT_CONFIG_GLOBAL` and `GIT_CONFIG_NOSYSTEM`), because it cannot open them and git stops on a config file it cannot open. |
@@ -44,7 +44,7 @@ The sandbox blocks all network access for commands, loopback included. That is a
 - The dev container has no sandbox. It lacks the two packages, so a session with a real agent fails at its start. Installing them is not enough: in a `node:22-bookworm` container, `bwrap` could not create its namespaces under Docker's default profile. Real agents in the dev container need the owner to choose between a looser container and Claude Code's weaker nested sandbox (`enableWeakerNestedSandbox`).
 - The agent's git ignores the developer's global ignore file. Honeypot's final commit still reads the developer's git config.
 - A local repo whose path has a character that a sandbox path list reads as a wildcard is left out of the sandbox lists. A chat reads it with the file tools, and commands cannot reach it.
-- A run still cannot run tests or install packages. No rule allows those commands, as before. Allowing them needs allow rules, the registry's domain in the sandbox's network list, and the package manager's cache folder in the run's access.
+- A run runs a test once its owner allows the command ([ADR 0007](0007-agent-permissions.md)). It still cannot install packages. That needs the registry's domain in the sandbox's network list and the package manager's cache folder in the run's access.
 
 ### What stays open
 

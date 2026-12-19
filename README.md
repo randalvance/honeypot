@@ -29,6 +29,8 @@ A run clones its project repo into a `workspace` folder next to the database and
 
 An agent reaches only its own folders. A chat writes its own working folder and reads its project's folder. A run reads and writes its worktree. The operating system's sandbox holds the agent's commands to those folders, and Honeypot checks each call of the agent's file tools. Nothing else in your home folder is open to an agent, and its commands have no network access. macOS has the sandbox built in. Linux needs `bubblewrap` and `socat`. Without the sandbox, a run or a chat fails at its start and names what is missing. [ADR 0006](docs/adr/0006-agent-folder-limits.md) lists the limits and what they leave open.
 
+Inside those limits, an agent asks before it acts. Each agent, and the companion, has a level for each kind of action: Allow, Ask, or Deny. Reading files, the board tools, and git commits start at Allow. Editing files, running commands, and tools of an MCP server start at Ask. The network is always Deny. When an agent asks, its chat or run shows the action and waits for you, and the Inbox lists every request that waits. You can allow it once, always allow it with a rule you see before it is saved, deny it, deny it with a note the agent reads, or stop the task. A request waits as long as it takes, a restart of Honeypot included, and the work carries on when you answer. Set the levels and rules on an agent's page, under Permissions. [ADR 0007](docs/adr/0007-agent-permissions.md) says how it works.
+
 | Command | What it runs |
 | --- | --- |
 | `pnpm lint` | Biome lint and format check |

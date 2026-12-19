@@ -1,6 +1,8 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import { jsonBodyLimit, validate } from "../../http.ts";
+import type { PermissionsStore } from "../permissions/store.ts";
+import type { Runs } from "../runs/store.ts";
 import {
 	AgentId,
 	AgentInput,
@@ -23,7 +25,11 @@ export function companionRoute(agents: Agents) {
 		});
 }
 
-export function agentsRoute(agents: Agents) {
+export function agentsRoute(
+	agents: Agents,
+	permissions: Pick<PermissionsStore, "forget">,
+	runs: Pick<Runs, "agentDeleted">,
+) {
 	return new Hono()
 		.get("/", (c) => c.json({ agents: agents.listAgents() }, 200))
 		.post("/", jsonBodyLimit, validate("json", AgentInput), async (c) =>
@@ -44,7 +50,10 @@ export function agentsRoute(agents: Agents) {
 			},
 		)
 		.delete("/:agentId", validate("param", AgentParam), (c) => {
-			agents.deleteAgent(c.req.valid("param").agentId);
+			const { agentId } = c.req.valid("param");
+			agents.deleteAgent(agentId);
+			runs.agentDeleted(agentId);
+			permissions.forget(agentId);
 			return c.body(null, 204);
 		})
 		.post(

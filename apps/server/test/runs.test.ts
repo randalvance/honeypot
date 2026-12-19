@@ -17,6 +17,7 @@ import {
 	startGitHubStub,
 } from "./github-stub.ts";
 import {
+	allowEdits,
 	errorOf,
 	headSeq,
 	readEvents,
@@ -78,10 +79,14 @@ async function setUp(api: Api) {
 	if (project.status !== 201 || agent.status !== 201) {
 		throw new Error(`set up answered ${project.status} and ${agent.status}`);
 	}
-	return {
-		project: (await project.json()).project,
-		agent: (await agent.json()).agent,
-	};
+	const created = (await agent.json()).agent;
+	// These tests are about runs. `permissions.test.ts` covers a run that asks.
+	const level = await api.permissions.subjects[":subject"].levels.$put({
+		param: { subject: created.id },
+		json: { key: "edit", level: "allow" },
+	});
+	if (level.status !== 200) throw new Error(`level answered ${level.status}`);
+	return { project: (await project.json()).project, agent: created };
 }
 
 type RunInput = Parameters<Api["runs"]["$post"]>[0]["json"];
@@ -263,7 +268,7 @@ test(
 test(
 	"a run on a folder's repo starts from its last commit, leaves out its uncommitted changes, and leaves the folder alone",
 	async () => {
-		const { api, dbPath } = await serve();
+		const { api, dbPath, server } = await serve();
 		const folder = join(dirname(dbPath), "folders", "ledger");
 		await initRepo(folder, "trunk");
 		const seed = await git(folder, "rev-parse", "HEAD");
@@ -287,6 +292,7 @@ test(
 			projectId: (await project.json()).project.id,
 			agentId: (await agent.json()).agent.id,
 		};
+		await allowEdits(server.url, ids.agentId);
 
 		const started = await startRun(api, {
 			...ids,

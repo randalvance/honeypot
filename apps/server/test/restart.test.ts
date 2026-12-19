@@ -365,8 +365,17 @@ test("every row stored before boards existed is still there after the upgrade, a
 	const after = dump(upgraded);
 	// The start itself appends server.started.
 	// A later migration adds `origin` to project repos, null for these rows.
+	// Another adds a run's session and the time it began to wait, null for a run that ended.
 	expect({
 		...after,
+		runs: after.runs?.map((row) => {
+			const { claude_session_id, waiting_since, ...rest } = row as Record<
+				string,
+				unknown
+			>;
+			expect([claude_session_id, waiting_since]).toEqual([null, null]);
+			return rest;
+		}),
 		project_repos: after.project_repos?.map((row) => {
 			const { origin, ...rest } = row as Record<string, unknown>;
 			expect(origin).toBeNull();
@@ -496,5 +505,151 @@ test("a board saved on a local project before origins were read keeps its rows a
 		project: {
 			repos: [{ origin: { kind: "github", repo: "acme/finance-app" } }],
 		},
+	});
+});
+
+test("every row stored before permissions existed is still there after the upgrade, and an old agent starts at the starting levels", async () => {
+	const dbPath = tempDbPath();
+	const projectId = randomUUID();
+	const agentId = randomUUID();
+	const endedRun = randomUUID();
+	const chatId = randomUUID();
+	const at = "2026-12-19T10:00:00.000Z";
+	const old = databaseAt(dbPath, "0010_local_repo_origin");
+	old
+		.prepare("insert into projects (id, name) values (?, 'Checkout')")
+		.run(projectId);
+	old
+		.prepare(
+			"insert into project_repos (project_id, kind, key, default_branch) values (?, 'github', 'acme/api', 'main')",
+		)
+		.run(projectId);
+	old
+		.prepare("insert into agents (id, name, profile) values (?, 'Scout', ?)")
+		.run(
+			agentId,
+			JSON.stringify({ systemPrompt: "", skills: [], mcpServers: {} }),
+		);
+	old
+		.prepare(
+			"insert into memory_notes (id, agent_id, name, body, updated_at) values (?, ?, 'notes', 'Body.', ?)",
+		)
+		.run(randomUUID(), agentId, at);
+	old
+		.prepare(
+			`insert into runs (id, project_id, repo_kind, repo_key, repo_default_branch, agent_id, agent_name, brief, state, head, started_at, ended_at)
+			values (?, ?, 'github', 'acme/api', 'main', ?, 'Scout', 'add a line', 'succeeded', 'f00d', ?, ?)`,
+		)
+		.run(endedRun, projectId, agentId, at, at);
+	const part = JSON.stringify({ kind: "text", text: "done" });
+	const runPart = old.prepare(
+		"insert into run_parts (run_id, part, at) values (?, ?, ?)",
+	);
+	runPart.run(endedRun, part, at);
+	runPart.run(endedRun, part, at);
+	old
+		.prepare(
+			`insert into chats (id, title, agent_kind, agent_id, agent_name, project_id, claude_session_id, status, created_at, updated_at)
+			values (?, 'Scout chat', 'agent', ?, 'Scout', ?, 'session-1', 'idle', ?, ?)`,
+		)
+		.run(chatId, agentId, projectId, at, at);
+	const message = old.prepare(
+		"insert into chat_messages (id, chat_id, role, parts, status, created_at) values (?, ?, ?, ?, 'done', ?)",
+	);
+	message.run(randomUUID(), chatId, "user", `[${part}]`, at);
+	message.run(randomUUID(), chatId, "assistant", `[${part}]`, at);
+	old
+		.prepare(
+			"insert into events (type, at, data) values ('agent.changed', ?, ?)",
+		)
+		.run(at, JSON.stringify({ agentId }));
+	const tables = [
+		"projects",
+		"project_repos",
+		"agents",
+		"memory_notes",
+		"runs",
+		"run_parts",
+		"chats",
+		"chat_messages",
+		"events",
+	];
+	const dump = (db: BetterSqlite3.Database) =>
+		Object.fromEntries(
+			tables.map((table) => [
+				table,
+				db.prepare(`select * from ${table} order by rowid`).all(),
+			]),
+		);
+	const before = dump(old);
+	expect(
+		Object.values(before).every((rows) => rows.length > 0),
+		"every table holds a row before the upgrade",
+	).toBe(true);
+	old.close();
+
+	const server = await startFresh(dbPath);
+	const upgraded = new BetterSqlite3(dbPath, { readonly: true });
+	onTestFinished(() => {
+		upgraded.close();
+	});
+	const after = dump(upgraded);
+	expect({
+		...after,
+		runs: after.runs?.map((row) => {
+			const { claude_session_id, waiting_since, ...rest } = row as Record<
+				string,
+				unknown
+			>;
+			expect([claude_session_id, waiting_since]).toEqual([null, null]);
+			return rest;
+		}),
+		// The start itself appends server.started.
+		events: after.events?.slice(0, 1),
+	}).toEqual(before);
+	expect(upgraded.pragma("foreign_key_check"), "no dangling reference").toEqual(
+		[],
+	);
+
+	const api = hc<AppType>(server.url.href).api;
+	for (const subject of [agentId, "companion"]) {
+		const response = await api.permissions.subjects[":subject"].$get({
+			param: { subject },
+		});
+		if (response.status !== 200) throw new Error("expected 200");
+		const permissions = await response.json();
+		expect(
+			Object.fromEntries(
+				permissions.levels.map((row) => [row.kind, row.level]),
+			),
+		).toEqual({
+			read: "allow",
+			edit: "ask",
+			command: "ask",
+			commit: "allow",
+			network: "deny",
+			other: "ask",
+			"mcp:honeypot": "allow",
+		});
+		expect(permissions.rules).toEqual([]);
+	}
+	const chat = await api.chats[":chatId"].$get({ param: { chatId } });
+	expect(await chat.json()).toMatchObject({
+		chat: { status: "idle", claudeSessionId: "session-1" },
+		messages: [{ role: "user" }, { role: "assistant" }],
+	});
+	const sent = await api.chats[":chatId"].messages.$post({
+		param: { chatId },
+		json: { message: "bash make test" },
+	});
+	expect(sent.status).toBe(201);
+	await vi.waitFor(async () => {
+		const waiting = await api.permissions.requests.$get({
+			query: { waiting: "true", chatId },
+		});
+		if (waiting.status !== 200) throw new Error("expected 200");
+		expect((await waiting.json()).requests).toMatchObject([
+			{ subject: agentId, action: { kind: "command", target: "make test" } },
+		]);
 	});
 });

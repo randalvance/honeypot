@@ -37,6 +37,14 @@ This page defines the words Honeypot uses and the data shape behind each one. Co
 | Transcript part | One structured output item from an agent turn. It is a text block, a reasoning block, a tool call, or a tool result. Both runs and chat messages record transcript parts. |
 | Chat | A multi-turn conversation with the companion or an agent. A chat may attach a project and a repo, and it resumes its Claude session across turns. |
 | Chat message | One user prompt or assistant reply inside a chat. Each message holds ordered transcript parts and a status. |
+| Permission subject | Whose permissions apply: the companion, or one agent. Levels and rules belong to one subject. |
+| Action kind | What a tool call does, as permissions see it: read, edit, command, commit, network, other, or the tools of one MCP server. |
+| Level | What happens when a subject wants to do one kind of action: Allow, Ask, or Deny. Every subject has a starting level for each kind. |
+| Permission rule | A saved exception to a level. It allows or denies one kind of action whose target matches a pattern, for one subject, everywhere or in one project, chat, or run. |
+| Permission request | One tool call that stopped to ask its owner. It waits until it is answered or withdrawn, however long that takes. |
+| Answer | What a person decides on a request: allow once, always allow with a rule, deny, deny with a note, or stop the task. |
+| Permission decision | One line of history: an action that was allowed, denied, or cancelled, and who or what decided. |
+| Inbox | The list of every request that waits for an answer. |
 | Handoff | A recorded transition inside a run. It carries the artifacts from one agent to the next. Handoffs arrive with workflows. |
 | Board | A named kanban view of the tasks of one or more projects, with one column for each task status. Its status labels decide each task's column. A project can be on several boards. |
 | Factory view | The live view of runs. It shows each agent at work and each handoff to the next step. |
@@ -58,6 +66,8 @@ type WorkflowId = Brand<string, "WorkflowId">;
 type StepId = Brand<string, "StepId">;
 type PlaybookId = Brand<string, "PlaybookId">;
 type TaskId = Brand<string, "TaskId">;
+type PermissionRuleId = Brand<string, "PermissionRuleId">;
+type PermissionRequestId = Brand<string, "PermissionRequestId">;
 type BoardId = Brand<string, "BoardId">;
 type RunId = Brand<string, "RunId">;
 type ChatId = Brand<string, "ChatId">;
@@ -229,6 +239,8 @@ interface StoredTranscriptPart {
 
 type RunState =
 	| { kind: "running" }
+	/** The run stopped to ask its owner. */
+	| { kind: "waiting"; since: string }
 	| { kind: "succeeded"; head: string; at: string }
 	| { kind: "failed"; reason: RunFailure; message: string; at: string };
 
@@ -244,6 +256,97 @@ interface Run {
 	startedAt: string;
 }
 
+type PermissionSubject = "companion" | AgentId;
+type Level = "allow" | "ask" | "deny";
+type ActionKind =
+	| "read"
+	| "edit"
+	| "command"
+	| "commit"
+	| "network"
+	| "other"
+	| `mcp:${string}`;
+
+/** What one tool call does. `target` is what a rule's pattern is matched against. */
+interface AgentAction {
+	kind: ActionKind;
+	target: string;
+	tool?: string;
+}
+
+type RuleScope =
+	| { kind: "all" }
+	| { kind: "project"; projectId: ProjectId }
+	| { kind: "chat"; chatId: ChatId }
+	| { kind: "run"; runId: RunId };
+
+interface PermissionRule {
+	id: PermissionRuleId;
+	subject: PermissionSubject;
+	effect: "allow" | "deny";
+	kind: ActionKind;
+	pattern: string;
+	scope: RuleScope;
+	createdAt: string;
+	requestId?: PermissionRequestId;
+}
+
+type RequestOwner =
+	| { kind: "chat"; chatId: ChatId }
+	| { kind: "run"; runId: RunId };
+
+type DecidedBy =
+	| { type: "person"; note?: string }
+	| { type: "rule"; ruleId: PermissionRuleId; pattern: string; effect: "allow" | "deny"; late?: boolean }
+	| { type: "level"; kind: ActionKind; level: Level; tool?: string; late?: boolean }
+	| { type: "limit"; reason: string }
+	| { type: "nobody"; reason: string };
+
+/** `allowed.run` follows the action itself. `unknown`: the server stopped while it ran. */
+type RequestState =
+	| { kind: "waiting" }
+	| { kind: "allowed"; by: DecidedBy; at: string; run: "pending" | "started" | "finished" | "unknown" | "unused" }
+	| { kind: "denied"; by: DecidedBy; at: string; delivered: boolean }
+	| { kind: "withdrawn"; reason: string; at: string };
+
+interface PermissionRequest {
+	id: PermissionRequestId;
+	subject: PermissionSubject;
+	agentName: string;
+	owner: RequestOwner;
+	ownerLabel: string;
+	projectId?: ProjectId;
+	callId: string;
+	tool: string;
+	input: Record<string, unknown>;
+	action: AgentAction;
+	risky: boolean;
+	ruleId?: PermissionRuleId;
+	state: RequestState;
+	createdAt: string;
+}
+
+type Answer =
+	| { decision: "allow"; rule?: { pattern: string; scope: RuleScope } }
+	| { decision: "deny"; note?: string }
+	| { decision: "stop" };
+
+interface PermissionDecision {
+	id: number;
+	at: string;
+	subject: PermissionSubject;
+	agentName: string;
+	owner: RequestOwner;
+	ownerLabel: string;
+	callId: string;
+	tool: string;
+	action: AgentAction;
+	outcome: "allowed" | "denied" | "cancelled";
+	by: DecidedBy;
+	requestId?: PermissionRequestId;
+	waitedMs?: number;
+}
+
 /** The folders one run or one chat turn may touch. A runtime adapter enforces it. */
 interface FolderAccess {
 	write: string[];
@@ -256,7 +359,7 @@ type ChatAgent =
 	| { kind: "companion" }
 	| { kind: "agent"; agentId: AgentId; name: string };
 
-type ChatStatus = "idle" | "running" | "failed";
+type ChatStatus = "idle" | "running" | "waiting" | "failed";
 type ChatMessageStatus = "streaming" | "done" | "error" | "stopped";
 
 interface Chat {
@@ -290,7 +393,7 @@ interface Handoff {
 }
 ```
 
-A run copies its repo and its agent's name when it starts, so it reads the same after the agent is renamed or deleted. Its branch is `honeypot/run-<id>`. `head` is the branch's tip after Honeypot's commit. `workspace_failed` means Honeypot could not clone, add the worktree, or commit. `agent_failed` means the agent ended with an error. `interrupted` means the server stopped during the run. `cancelled` means a caller stopped the run before it finished. When workflows arrive, a run gains `taskId`, `playbookId`, `workflowId`, the current `step`, and its `handoffs`.
+A run copies its repo and its agent's name when it starts, so it reads the same after the agent is renamed or deleted. Its branch is `honeypot/run-<id>`. `head` is the branch's tip after Honeypot's commit. `workspace_failed` means Honeypot could not clone, add the worktree, or commit. `agent_failed` means the agent ended with an error. `interrupted` means the server stopped during the run. `cancelled` means a caller stopped the run before it finished. Deleting an agent cancels its waiting runs, because a run cannot carry on without its agent, and a working run of a deleted agent ends `cancelled` at its next request. When workflows arrive, a run gains `taskId`, `playbookId`, `workflowId`, the current `step`, and its `handoffs`.
 
 A chat stores its agent snapshot, optional project and repo, and `claudeSessionId` once the runtime reports one. Follow-up turns pass that session id back to the runtime to continue the same conversation. Each assistant message accumulates `TranscriptPart` entries as the runtime streams them.
 
@@ -313,11 +416,11 @@ A `SkillRef` is the name of a folder directly under the skills library. `mcpServ
 - A run is at one step at a time. A run moves only along a transition that its workflow defines.
 - Each run works in its own git worktree and branch. Two runs never share a checkout.
 - A run starts `running` and ends `succeeded` or `failed` once. An ended run never changes.
-- A run that is `running` when the server stops ends `failed` with the reason `interrupted` when the server starts again.
+- A run that is `running` when the server stops ends `failed` with the reason `interrupted` when the server starts again. A run that is `waiting` stays `waiting`.
 - When the agent finishes, Honeypot commits whatever it left uncommitted, as one commit on the run's branch. A failed run commits nothing, and its worktree keeps the changes.
 - A run never pushes, and it never changes the repo's default branch.
 - A run on a local repo fetches the folder's default branch into Honeypot's own clone, so it starts from the last commit and never sees uncommitted changes. Honeypot never writes to the folder.
-- A chat runs at most one turn at a time. Sending a message while the chat is `running` fails with a conflict error.
+- A chat runs at most one turn at a time. Sending a message while the chat is `running` or `waiting` fails with a conflict error.
 - A chat that names a `repo` also names its `projectId`, and that repo belongs to the project.
 - A chat on a local repo reads the folder and runs `git status`, `git diff`, and `git log` on it. It never writes to the folder.
 - An agent in a chat writes only the chat's own working folder. It reads that folder and its project's local repo folder.
@@ -325,7 +428,18 @@ A `SkillRef` is the name of a folder directly under the skills library. `mcpServ
 - No agent reads or writes another project's folder, another chat's or run's folder, Honeypot's database, or the rest of the home folder. This holds for its file tools, its commands and their child processes, symlinks, and `..` paths.
 - An agent's commands run only in the operating system's sandbox. When the sandbox cannot start, the run or the chat fails and says why.
 - Honeypot's commit of a run uses Honeypot's own clone and config, whatever the agent left in the worktree.
-- A chat that is `running` when the server stops becomes `failed` when the server starts again, and its streaming message becomes `stopped`.
+- A chat that is `running` when the server stops becomes `failed` when the server starts again, and its streaming message becomes `stopped`. A chat that is `waiting` stays `waiting`.
+- Every tool call of an agent passes the permission check before it runs. When the check fails, the call does not run.
+- The check reads, in order: the fixed limits, a deny rule, a kind or tool set to Deny, an allow rule, then the kind's level. The first that matches decides.
+- The network level is Deny for every subject and cannot be changed. No level, rule, or approval widens an agent's folders or its sandbox.
+- A command with several parts runs without asking only when every part is allowed, and is denied when any part is.
+- A request waits until a person answers it or its chat or run stops. Waiting never becomes Allow, and no request times out.
+- The first answer to a request wins. A later answer fails with a conflict error.
+- An action never runs before it is allowed, and never twice because the server restarted. A one-time approval covers one call with the same tool and the same input, once.
+- When the server stops while an allowed action runs, its run or chat fails and says that nobody knows whether the action finished. Honeypot does not run it again.
+- A new rule answers its subject's waiting requests that it covers. A level moved to Deny denies the ones it covers, and a level moved to Allow leaves them waiting.
+- A risky action offers no rule to save.
+- Deleting an agent drops its levels and rules. Its requests and decisions stay.
 - Honeypot reads a local repo's origin when the repo is added and at the start of every issue sync of a board that links its project. The read asks Git for the folder's remotes. It runs no hook, contacts no remote, and writes nothing to the folder.
 - A board links at least one project, and each project at most once. A project may be on a board when none of its repos names a GitHub repo, and nothing syncs from it. The board says why for each local repo.
 - A board shows every task of its projects whose GitHub repo the project still has, as a GitHub repo or as the origin of a local repo. When a local repo's origin changes, the tasks of the old GitHub repo leave the board and stay stored, so they return with their assignments when the origin names that repo again. Deleting a board deletes no task.

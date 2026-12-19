@@ -5,7 +5,7 @@ import {
 	stubChatGateFile,
 	stubGateFile,
 } from "../apps/server/src/modules/runs/stub.ts";
-import { expect, test } from "./fixtures.ts";
+import { allowEdits, expect, test } from "./fixtures.ts";
 
 test("multi-turn chat streams live parts, persists across reload, and stops cleanly", async ({
 	page,
@@ -80,6 +80,7 @@ test("factory starts runs, streams live transcripts, and cancels a held run", as
 		},
 	});
 	expect(agentResponse.status()).toBe(201);
+	await allowEdits(request, (await agentResponse.json()).agent.id);
 
 	await page.goto("/factory");
 	await expect(page.getByRole("status", { name: "Event stream" })).toHaveText(

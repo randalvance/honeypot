@@ -78,6 +78,13 @@
       "when": 1797678581913,
       "tag": "0010_local_repo_origin",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1797696318729,
+      "tag": "0011_permissions",
+      "breakpoints": true
     }
   ]
 }

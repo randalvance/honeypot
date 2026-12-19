@@ -41,6 +41,8 @@ export interface Worktrees {
 		agent: AgentSummary,
 		signal: AbortSignal,
 	): Promise<Worktree>;
+	/** The worktree that `open` made for the run, for a run that carries on after it waited. It fetches nothing. */
+	reopen(runId: RunId, repo: RepoRef, agent: AgentSummary): Worktree;
 }
 
 export function createWorktrees(deps: {
@@ -94,15 +96,93 @@ export function createWorktrees(deps: {
 		branch: runBranch(runId),
 	});
 
+	const place = (runId: RunId, repo: RepoRef) => {
+		const { path, branch } = locate(runId);
+		const { bare, url } = origin(repo);
+		return {
+			path,
+			branch,
+			bare,
+			url,
+			scratch: join(dir, "scratch", `run-${runId}`),
+			branchLogs: join(bare, "logs", "refs", "heads", dirname(branch)),
+		};
+	};
+	const handle = (
+		runId: RunId,
+		repo: RepoRef,
+		agent: AgentSummary,
+	): Worktree => {
+		const { path, branch, bare, scratch, branchLogs } = place(runId, repo);
+		const env = { ...identity(agent), ...agentGitEnv(commitConfig) };
+		const adminDir = join(bare, "worktrees", basename(path));
+		// The agent can write every file in the worktree, its `.git` link included. Naming the repo here keeps
+		// Honeypot's own git on Honeypot's clone and its config, whatever that link says.
+		const sealed = {
+			...identity(agent),
+			...gitConfig(commitConfig),
+			GIT_DIR: adminDir,
+			GIT_COMMON_DIR: bare,
+			GIT_WORK_TREE: path,
+		};
+		return {
+			path,
+			branch,
+			scratch,
+			access: {
+				write: [path],
+				read: [],
+				commands: {
+					read: [bare],
+					write: [
+						adminDir,
+						join(bare, "objects"),
+						join(bare, "refs", "heads", dirname(branch)),
+						branchLogs,
+					],
+				},
+			},
+			env,
+			async commitAll(message) {
+				const head = await git(
+					path,
+					["rev-parse", "--symbolic-full-name", "HEAD"],
+					{ env: sealed },
+				);
+				if (head !== `refs/heads/${branch}`) {
+					throw new Error(`the worktree is on ${head}, not ${branch}`);
+				}
+				// Stage first: an edit the agent staged and then reverted in the tree
+				// still shows in status, and committing it would fail as empty.
+				await git(path, ["add", "--all"], { env: sealed });
+				const status = await git(
+					path,
+					["status", "--porcelain", "--untracked-files=all"],
+					{ env: sealed },
+				);
+				if (status !== "") {
+					await git(
+						path,
+						["commit", "--quiet", "--no-verify", "--message", message],
+						{ env: sealed },
+					);
+				}
+				return git(path, ["rev-parse", "HEAD"], { env: sealed });
+			},
+		};
+	};
+
 	return {
 		locate,
 
+		reopen: handle,
+
 		async open(runId, repo, agent, signal) {
-			const { path, branch } = locate(runId);
-			const scratch = join(dir, "scratch", `run-${runId}`);
-			const { bare, url } = origin(repo);
+			const { path, branch, bare, url, scratch, branchLogs } = place(
+				runId,
+				repo,
+			);
 			const base = `refs/remotes/origin/${repo.defaultBranch}`;
-			const branchLogs = join(bare, "logs", "refs", "heads", dirname(branch));
 			try {
 				await oneAtATime(bare, async () => {
 					await mkdir(dirname(bare), { recursive: true });
@@ -153,62 +233,7 @@ export function createWorktrees(deps: {
 					`could not open a worktree of ${repoKey(repo)}: ${error instanceof Error ? error.message : String(error)}`,
 				);
 			}
-			const env = { ...identity(agent), ...agentGitEnv(commitConfig) };
-			const adminDir = join(bare, "worktrees", basename(path));
-			// The agent can write every file in the worktree, its `.git` link included. Naming the repo here keeps
-			// Honeypot's own git on Honeypot's clone and its config, whatever that link says.
-			const sealed = {
-				...identity(agent),
-				...gitConfig(commitConfig),
-				GIT_DIR: adminDir,
-				GIT_COMMON_DIR: bare,
-				GIT_WORK_TREE: path,
-			};
-			return {
-				path,
-				branch,
-				scratch,
-				access: {
-					write: [path],
-					read: [],
-					commands: {
-						read: [bare],
-						write: [
-							adminDir,
-							join(bare, "objects"),
-							join(bare, "refs", "heads", dirname(branch)),
-							branchLogs,
-						],
-					},
-				},
-				env,
-				async commitAll(message) {
-					const head = await git(
-						path,
-						["rev-parse", "--symbolic-full-name", "HEAD"],
-						{ env: sealed },
-					);
-					if (head !== `refs/heads/${branch}`) {
-						throw new Error(`the worktree is on ${head}, not ${branch}`);
-					}
-					// Stage first: an edit the agent staged and then reverted in the tree
-					// still shows in status, and committing it would fail as empty.
-					await git(path, ["add", "--all"], { env: sealed });
-					const status = await git(
-						path,
-						["status", "--porcelain", "--untracked-files=all"],
-						{ env: sealed },
-					);
-					if (status !== "") {
-						await git(
-							path,
-							["commit", "--quiet", "--no-verify", "--message", message],
-							{ env: sealed },
-						);
-					}
-					return git(path, ["rev-parse", "HEAD"], { env: sealed });
-				},
-			};
+			return handle(runId, repo, agent);
 		},
 	};
 }

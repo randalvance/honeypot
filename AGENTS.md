@@ -41,6 +41,7 @@ Honeypot is an agentic software factory. Work arrives as GitHub issues labeled `
 
 - A test drives the code through its public API (HTTP, the event stream, or the UI) and asserts what a user can observe. Server tests start a real server with `startFresh` from `test/support.ts` on a temp database.
 - Before you keep a new test, break the behavior it covers, watch it fail, and restore the code.
+- An agent asks before it edits a file or runs a command ([ADR 0007](docs/adr/0007-agent-permissions.md)). A test that is not about permissions sets the level first with `allowEdits` from `test/support.ts` or `e2e/fixtures.ts`.
 - The browser tests in `e2e/` start and restart the real server process through the fixture in `e2e/fixtures.ts`. Vite runs on port 5273 and the server on 4417, so they can run beside `pnpm dev`.
 - `pnpm test` also runs the library's stories and the prototype's Playwright tests in `apps/prototype/e2e/`. Both run in headless Chromium, which `pnpm exec playwright install chromium` installs.
 

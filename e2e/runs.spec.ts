@@ -4,7 +4,7 @@ import type { APIRequestContext } from "@playwright/test";
 import type { Run } from "../apps/server/src/api.ts";
 import { stubGateFile } from "../apps/server/src/modules/runs/stub.ts";
 import { git } from "../apps/server/test/git.ts";
-import { expect, test } from "./fixtures.ts";
+import { allowEdits, expect, test } from "./fixtures.ts";
 
 async function created<T>(
 	response: ReturnType<APIRequestContext["post"]>,
@@ -37,6 +37,7 @@ test("a run started over the API commits on its own branch, and a restart fails 
 			},
 		}),
 	);
+	await allowEdits(request, agent.id);
 	const start = (brief: string) =>
 		created<{ run: Run }>(
 			request.post("/api/runs", {
