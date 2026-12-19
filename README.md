@@ -10,7 +10,7 @@ The design lives in this repo too. [The Primepaw design system](design-system/RE
 
 ## Develop
 
-You need Node 22.22 or later (`.nvmrc` names the major version), `git`, and the pnpm version that the `packageManager` field in `package.json` pins. Corepack ships with Node and provides that pnpm: run `corepack enable pnpm` once. `better-sqlite3` is a native module. When it has no prebuilt binary for your Node version, the install compiles it, which on macOS needs the Xcode Command Line Tools. The stack and its reasons are in [ADR 0001](docs/adr/0001-stack.md).
+You need Node 22.22 or later (`.nvmrc` names the major version), `git`, and the pnpm version that the `packageManager` field in `package.json` pins. Corepack provides that pnpm: run `corepack enable pnpm` once. Node 24 and earlier ship Corepack. Node 25 and later do not, so run `npm install -g corepack` first. That install fails when npm already has a global pnpm, so run `npm uninstall -g pnpm` before it. `better-sqlite3` is a native module. When it has no prebuilt binary for your Node version, the install compiles it, which on macOS needs the Xcode Command Line Tools. The stack and its reasons are in [ADR 0001](docs/adr/0001-stack.md).
 
 Run every command from the repo root, on your own machine:
 

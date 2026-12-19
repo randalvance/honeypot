@@ -9,7 +9,7 @@ Honeypot is an agentic software factory. Work arrives as GitHub issues labeled `
 
 ## Environment
 
-- Run every command on the host, from the repo root: `pnpm install` once, then commands such as `pnpm dev` or `pnpm test`. The host needs Node 22.22 or later, `git`, and the pnpm that `packageManager` in `package.json` pins, which `corepack enable pnpm` provides.
+- Run every command on the host, from the repo root: `pnpm install` once, then commands such as `pnpm dev` or `pnpm test`. The host needs Node 22.22 or later, `git`, and the pnpm that `packageManager` in `package.json` pins, which `corepack enable pnpm` provides. Node 25 and later do not ship Corepack, so run `npm install -g corepack` first, after `npm uninstall -g pnpm` when npm has a global pnpm.
 - After a lockfile change, run `pnpm install`.
 - The dev container is optional. `scripts/devcontainer.sh up` starts it and `scripts/devcontainer.sh <command>` runs a command in it. It keeps its own `node_modules` in Docker volumes. The README's "Dev container (optional)" section has the details.
 - The dev servers listen on `127.0.0.1`: the web app on 5173, the server on 4317, the prototype on 5190, and Storybook on 6006. `HONEYPOT_DEV_HOST` changes the address that the web app, the prototype, and Storybook listen on, and the dev container sets it to `0.0.0.0`.
