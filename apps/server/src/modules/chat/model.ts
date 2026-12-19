@@ -25,7 +25,7 @@ export const ChatAgentInput = z.discriminatedUnion("kind", [
 ]);
 export type ChatAgentInput = z.infer<typeof ChatAgentInput>;
 
-export const ChatStatus = z.enum(["idle", "running", "failed"]);
+export const ChatStatus = z.enum(["idle", "running", "waiting", "failed"]);
 export type ChatStatus = z.infer<typeof ChatStatus>;
 
 export const ChatMessageStatus = z.enum([

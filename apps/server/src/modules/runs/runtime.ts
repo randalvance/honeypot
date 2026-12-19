@@ -82,6 +82,52 @@ export function agentTool<Shape extends z.ZodRawShape>(definition: {
 	};
 }
 
+/** One tool call, as the agent's runtime is about to make it. */
+export interface GateCall {
+	/** The call's id in the agent's session. A transcript part carries the same id. */
+	readonly callId: string;
+	readonly tool: string;
+	readonly input: Record<string, unknown>;
+	/** The call comes from a subagent, which cannot stop and ask. */
+	readonly subagent: boolean;
+	/** The session's working folder and the folders it may touch, with the runtime's own folders added. */
+	readonly cwd: string;
+	readonly access: FolderAccess;
+}
+
+export type GateVerdict =
+	| { readonly kind: "allow" }
+	/** The agent reads `message` as the call's result. */
+	| { readonly kind: "deny"; readonly message: string }
+	/** The session stops on this call and ends `waiting`. Nothing runs. */
+	| { readonly kind: "ask" };
+
+/**
+ * Decides every tool call of one run or chat turn. The store that starts the agent builds it,
+ * so an adapter passes each call through and decides nothing. A check that throws blocks the call.
+ */
+export interface PermissionGate {
+	check(call: GateCall): GateVerdict;
+}
+
+/** A tool call the session stopped on, to ask a person. */
+export interface WaitingCall {
+	readonly callId: string;
+	readonly tool: string;
+	readonly input: Record<string, unknown>;
+	readonly cwd: string;
+	readonly access: FolderAccess;
+}
+
+/**
+ * How a session picks up after it stopped to ask. Without `prompt` the runtime makes the waiting call
+ * again under the same id. With `prompt`, after a restart, the agent reads it and makes the call itself.
+ */
+export interface Resume {
+	readonly sessionId: string;
+	readonly prompt?: string;
+}
+
 /** Everything one agent needs to work one brief. The runs store builds it, so an adapter never reads the database. */
 export interface Session {
 	readonly runId: RunId;
@@ -99,12 +145,22 @@ export interface Session {
 	readonly repo: RepoRef;
 	readonly brief: string;
 	readonly tools?: AgentToolSet;
+	readonly permissions: PermissionGate;
+	/** Set when the run carries on after a request. The brief is not sent again. */
+	readonly resume?: Resume;
+	readonly onSessionId?: (sessionId: string) => void;
 	readonly onPart?: (part: TranscriptPart) => void;
 }
 
 export type SessionEnd =
 	| { readonly kind: "finished" }
-	| { readonly kind: "failed"; readonly message: string };
+	| { readonly kind: "failed"; readonly message: string }
+	/** The agent stopped on a call that needs a person. The session resumes by its id. */
+	| {
+			readonly kind: "waiting";
+			readonly sessionId: string;
+			readonly call: WaitingCall;
+	  };
 
 export interface ChatTurn {
 	readonly chatId: ChatId;
@@ -121,14 +177,23 @@ export interface ChatTurn {
 	readonly systemPrompt: string;
 	readonly skills: readonly SkillRef[];
 	readonly mcpServers: Readonly<Record<string, McpServerConfig>>;
-	readonly prompt: string;
+	/** The person's message. Unset when the turn carries on from a request. */
+	readonly prompt?: string;
+	/** Set when the turn carries on from a request, with what the agent is told after a restart. */
+	readonly afterRequest?: Pick<Resume, "prompt">;
 	readonly tools?: AgentToolSet;
+	readonly permissions: PermissionGate;
 	readonly onSessionId?: (sessionId: string) => void;
 	readonly onPart?: (part: TranscriptPart) => void;
 }
 
 export type ChatTurnEnd =
 	| { readonly kind: "finished"; readonly sessionId?: string }
+	| {
+			readonly kind: "waiting";
+			readonly sessionId: string;
+			readonly call: WaitingCall;
+	  }
 	| {
 			readonly kind: "failed";
 			readonly message: string;

@@ -103,3 +103,18 @@ export async function headSeq(url: URL): Promise<number> {
 	if (!match) throw new Error("the stream did not open with ready");
 	return Number(match[1]);
 }
+
+/** Lets the agent edit files without asking, for a test that is not about permissions. */
+export async function allowEdits(url: URL, agentId: string): Promise<void> {
+	const response = await fetch(
+		new URL(`/api/permissions/subjects/${agentId}/levels`, url),
+		{
+			method: "PUT",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ key: "edit", level: "allow" }),
+		},
+	);
+	if (response.status !== 200) {
+		throw new Error(`allowing edits answered ${response.status}`);
+	}
+}

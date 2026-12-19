@@ -7,32 +7,27 @@ import {
 	query,
 	type SDKMessage,
 	type SDKResultMessage,
+	type SDKUserMessage,
 	tool,
 } from "@anthropic-ai/claude-agent-sdk";
 import type { McpServerConfig, SkillRef } from "../agents/model.ts";
-import { checkFileTool, describeAccess, type FolderAccess } from "./access.ts";
+import { describeAccess, type FolderAccess } from "./access.ts";
 import type { TranscriptPart } from "./model.ts";
 import {
 	type AgentToolSet,
 	type ChatTurn,
 	type ChatTurnEnd,
+	type PermissionGate,
 	type RuntimeAdapter,
 	type Session,
 	type SessionEnd,
 	toolServerName,
+	type WaitingCall,
 } from "./runtime.ts";
 
 const pluginName = "honeypot";
 
-// No rule names a file tool. `acceptEdits` approves them in the session's working folders, and nothing approves them elsewhere.
-const allowedTools = [
-	"Bash(git status *)",
-	"Bash(git diff *)",
-	"Bash(git log *)",
-	"Bash(git add *)",
-	"Bash(git commit *)",
-];
-
+/** The fixed refusals. Claude Code denies these itself, whatever Honeypot's permission check answers. */
 const disallowedTools = [
 	"Bash(git push *)",
 	"Bash(git checkout *)",
@@ -40,6 +35,9 @@ const disallowedTools = [
 	"WebFetch",
 	"WebSearch",
 ];
+
+const permissionsBriefing =
+	"# Permissions\n\nHoneypot checks every tool call against the owner's permissions before it runs. Some calls stop and wait for the owner to answer, which can take a long time. A denied call returns the reason as its result, with the owner's note when there is one. Work from that. Do not retry a denied call, and do not look for another way to do the same thing. Make a call that changes something by itself, and wait for its result before any call that depends on it. Calls made together are answered one at a time, in no fixed order.";
 
 function extractSdkParts(message: SDKMessage): TranscriptPart[] {
 	const parts: TranscriptPart[] = [];
@@ -129,15 +127,36 @@ export function createClaudeRuntime(deps: Deps): RuntimeAdapter {
 					session.scratch,
 					deps.skillsDir,
 				);
-				const messages = query({
-					prompt: session.brief,
-					options: runOptions(session, plugin, abortController, deps),
-				});
-				for await (const message of messages) {
-					for (const part of extractSdkParts(message)) {
-						session.onPart?.(part);
+				const { options, access } = runOptions(
+					session,
+					plugin,
+					abortController,
+					deps,
+				);
+				const input = promptInput(
+					session.resume === undefined ? session.brief : session.resume.prompt,
+					abortController.signal,
+				);
+				let sessionId = session.resume?.sessionId;
+				try {
+					for await (const message of query({
+						prompt: input.prompt,
+						options,
+					})) {
+						const observed = extractSdkSessionId(message);
+						if (observed !== undefined && observed !== sessionId) {
+							sessionId = observed;
+							session.onSessionId?.(observed);
+						}
+						for (const part of extractSdkParts(message)) {
+							session.onPart?.(part);
+						}
+						if (message.type === "result") {
+							return toEnd(message, sessionId, session.cwd, access);
+						}
 					}
-					if (message.type === "result") return toEnd(message);
+				} finally {
+					input.close();
 				}
 				return {
 					kind: "failed",
@@ -168,28 +187,41 @@ export function createClaudeRuntime(deps: Deps): RuntimeAdapter {
 					turn.scratch,
 					deps.skillsDir,
 				);
-				const messages = query({
-					prompt: turn.prompt,
-					options: chatOptions(turn, plugin, abortController, deps),
-				});
-				for await (const message of messages) {
-					const observed = extractSdkSessionId(message);
-					if (observed !== undefined) {
-						sessionId = observed;
-						if (observed !== reportedSessionId) {
-							reportedSessionId = observed;
-							turn.onSessionId?.(observed);
+				const { options, access } = chatOptions(
+					turn,
+					plugin,
+					abortController,
+					deps,
+				);
+				const input = promptInput(
+					turn.prompt ?? turn.afterRequest?.prompt,
+					abortController.signal,
+				);
+				try {
+					for await (const message of query({
+						prompt: input.prompt,
+						options,
+					})) {
+						const observed = extractSdkSessionId(message);
+						if (observed !== undefined) {
+							sessionId = observed;
+							if (observed !== reportedSessionId) {
+								reportedSessionId = observed;
+								turn.onSessionId?.(observed);
+							}
+						}
+						for (const part of extractSdkParts(message)) {
+							turn.onPart?.(part);
+						}
+						if (message.type === "result") {
+							const end = toEnd(message, sessionId, turn.cwd, access);
+							return end.kind === "waiting" || sessionId === undefined
+								? end
+								: { ...end, sessionId };
 						}
 					}
-					for (const part of extractSdkParts(message)) {
-						turn.onPart?.(part);
-					}
-					if (message.type === "result") {
-						return {
-							...toEnd(message),
-							...(sessionId === undefined ? {} : { sessionId }),
-						};
-					}
+				} finally {
+					input.close();
 				}
 				return {
 					kind: "failed",
@@ -214,7 +246,7 @@ function runOptions(
 	plugin: string | undefined,
 	abortController: AbortController,
 	deps: Deps,
-): Options {
+): { options: Options; access: FolderAccess } {
 	const { profile } = session.agent;
 	const access = withClaudeFolders(
 		session.access,
@@ -222,34 +254,38 @@ function runOptions(
 		session.scratch,
 		plugin,
 	);
-	return {
+	const options: Options = {
 		cwd: session.cwd,
-		...confine(access, session.cwd, deps.hiddenDirs, session.gitEnv),
+		...confine(
+			access,
+			session.cwd,
+			deps.hiddenDirs,
+			session.gitEnv,
+			session.permissions,
+		),
+		...(session.resume === undefined
+			? {}
+			: { resume: session.resume.sessionId }),
 		...(deps.executablePath === undefined
 			? {}
 			: { pathToClaudeCodeExecutable: deps.executablePath }),
 		systemPrompt: {
 			type: "preset",
 			preset: "claude_code",
-			append: `${briefing(session)}\n\n# Folder limits\n\n${describeAccess(access)}`,
+			append: `${briefing(session)}\n\n# Folder limits\n\n${describeAccess(access)}\n\n${permissionsBriefing}`,
 		},
 		settingSources: [],
 		strictMcpConfig: true,
 		mcpServers: withTools(profile.mcpServers, session.tools),
 		plugins: plugin === undefined ? [] : [{ type: "local", path: plugin }],
 		skills: profile.skills.map((ref) => `${pluginName}:${ref}`),
-		permissionMode: "acceptEdits",
-		allowedTools: [
-			...allowedTools,
-			...Object.keys(withTools(profile.mcpServers, session.tools)).map(
-				(name) => `mcp__${name}`,
-			),
-		],
+		permissionMode,
 		disallowedTools,
 		maxTurns: 100,
 		env: agentEnv(session.scratch, session.gitEnv),
 		abortController,
 	};
+	return { options, access };
 }
 
 function chatOptions(
@@ -257,13 +293,19 @@ function chatOptions(
 	plugin: string | undefined,
 	abortController: AbortController,
 	deps: Deps,
-): Options {
+): { options: Options; access: FolderAccess } {
 	const { repoPath } = turn;
 	const access = withClaudeFolders(turn.access, turn.cwd, turn.scratch, plugin);
-	const limits = `# Folder limits\n\n${describeAccess(access)}`;
-	return {
+	const limits = `# Folder limits\n\n${describeAccess(access)}\n\n${permissionsBriefing}`;
+	const options: Options = {
 		cwd: turn.cwd,
-		...confine(access, turn.cwd, deps.hiddenDirs, turn.gitEnv),
+		...confine(
+			access,
+			turn.cwd,
+			deps.hiddenDirs,
+			turn.gitEnv,
+			turn.permissions,
+		),
 		...(repoPath === undefined ? {} : { additionalDirectories: [repoPath] }),
 		...(turn.resumeSessionId === undefined
 			? {}
@@ -281,35 +323,48 @@ function chatOptions(
 		mcpServers: withTools(turn.mcpServers, turn.tools),
 		plugins: plugin === undefined ? [] : [{ type: "local", path: plugin }],
 		skills: turn.skills.map((ref) => `${pluginName}:${ref}`),
-		permissionMode: "acceptEdits",
-		allowedTools: [
-			...allowedTools,
-			// Claude Code never auto-approves `cd <repo> && git`, so the repo's git goes through `git -C`.
-			// A rule matches the command as written, so each spelling of the path needs its own rule.
-			...(repoPath === undefined
-				? []
-				: [
-						`"${repoPath}"`,
-						...(repoPath.includes(" ") ? [] : [repoPath]),
-					].flatMap((path) =>
-						["status", "diff", "log"].map(
-							(command) => `Bash(git -C ${path} ${command} *)`,
-						),
-					)),
-			...Object.keys(withTools(turn.mcpServers, turn.tools)).map(
-				(name) => `mcp__${name}`,
-			),
-		],
+		permissionMode,
 		disallowedTools: [
 			...disallowedTools,
-			// An added directory lets `acceptEdits` approve `rm`, `mv`, and `sed` there. This rule denies those and the edit tools,
-			// and the sandbox takes it as a folder no command writes.
+			// The sandbox takes this rule as a folder no command writes.
 			...(repoPath === undefined ? [] : [`Edit(/${repoPath}/**)`]),
 		],
 		maxTurns: 100,
 		env: agentEnv(turn.scratch, turn.gitEnv),
 		abortController,
 	};
+	return { options, access };
+}
+
+/**
+ * Claude Code approves nothing by itself: a call runs only when Honeypot's check allows it.
+ * A call the check does not answer is denied, because no one is there to prompt.
+ */
+const permissionMode = "dontAsk" satisfies Options["permissionMode"];
+
+/**
+ * The prompt for one query. A resume without a prompt sends nothing and keeps the input open,
+ * because Claude Code then makes the waiting call again, and it cancels that call when the input ends.
+ */
+function promptInput(
+	prompt: string | undefined,
+	signal: AbortSignal,
+): { prompt: string | AsyncIterable<SDKUserMessage>; close(): void } {
+	if (prompt !== undefined) return { prompt, close() {} };
+	let close = () => {};
+	const closed = new Promise<void>((resolve) => {
+		close = resolve;
+	});
+	signal.addEventListener("abort", close, { once: true });
+	const silent: AsyncIterable<SDKUserMessage> = {
+		[Symbol.asyncIterator]: () => ({
+			next: async () => {
+				await closed;
+				return { done: true, value: undefined };
+			},
+		}),
+	};
+	return { prompt: silent, close };
 }
 
 /** The agent's own MCP servers plus Honeypot's tools as an in-process server, which wins the name `honeypot`. */
@@ -378,19 +433,21 @@ const commandEnv =
 /**
  * Two layers hold an agent to its folders. The operating system sandbox holds every command and its child processes,
  * and Claude Code refuses to start a session whose sandbox cannot start. The sandbox does not cover the file tools,
- * which Claude Code runs itself, so the hook checks each of their calls.
+ * which Claude Code runs itself, so the hook passes every tool call to Honeypot's permission check, which holds
+ * the file tools to the folders and applies the owner's levels and rules.
  */
 function confine(
 	access: FolderAccess,
 	cwd: string,
 	hiddenDirs: readonly string[],
 	gitEnv: Readonly<Record<string, string>>,
+	permissions: PermissionGate,
 ): Pick<Options, "sandbox" | "hooks"> {
 	return {
 		sandbox: {
 			enabled: true,
 			failIfUnavailable: true,
-			// A sandboxed command still needs an allow rule.
+			// A sandboxed command still needs Honeypot's check to allow it.
 			autoAllowBashIfSandboxed: false,
 			allowUnsandboxedCommands: false,
 			filesystem: {
@@ -416,20 +473,24 @@ function confine(
 					onFailure: "block",
 					hooks: [
 						async (input) => {
-							if (input.hook_event_name !== "PreToolUse") return {};
-							const verdict = checkFileTool(
-								access,
+							if (input.hook_event_name !== "PreToolUse") {
+								throw new Error(`unexpected hook ${input.hook_event_name}`);
+							}
+							const verdict = permissions.check({
+								callId: input.tool_use_id,
+								tool: input.tool_name,
+								input: isRecord(input.tool_input) ? input.tool_input : {},
+								subagent: input.agent_id !== undefined,
 								cwd,
-								input.tool_name,
-								input.tool_input,
-							);
-							if (verdict.kind === "pass") return {};
+								access,
+							});
 							return {
 								hookSpecificOutput: {
 									hookEventName: "PreToolUse",
-									permissionDecision: verdict.kind,
+									permissionDecision:
+										verdict.kind === "ask" ? "defer" : verdict.kind,
 									...(verdict.kind === "deny"
-										? { permissionDecisionReason: verdict.reason }
+										? { permissionDecisionReason: verdict.message }
 										: {}),
 								},
 							};
@@ -504,8 +565,30 @@ function briefing(session: Session): string {
 	return sections.filter((section) => section !== "").join("\n\n");
 }
 
-function toEnd(result: SDKResultMessage): SessionEnd {
+function toEnd(
+	result: SDKResultMessage,
+	sessionId: string | undefined,
+	cwd: string,
+	access: FolderAccess,
+): SessionEnd {
 	if (result.subtype === "success") {
+		if (result.terminal_reason === "tool_deferred") {
+			const call = result.deferred_tool_use;
+			if (call === undefined || sessionId === undefined) {
+				return {
+					kind: "failed",
+					message: "the agent stopped to ask, and named no call or session",
+				};
+			}
+			const waiting: WaitingCall = {
+				callId: call.id,
+				tool: call.name,
+				input: call.input,
+				cwd,
+				access,
+			};
+			return { kind: "waiting", sessionId, call: waiting };
+		}
 		return result.is_error
 			? { kind: "failed", message: result.result }
 			: { kind: "finished" };

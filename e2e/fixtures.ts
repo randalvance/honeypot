@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { test as base, expect } from "@playwright/test";
+import { type APIRequestContext, test as base, expect } from "@playwright/test";
 import {
 	type GitHubStub,
 	startGitHubStub,
@@ -15,6 +15,8 @@ interface Honeypot {
 	readonly github: GitHubStub;
 	/** The stub runtime's gate folder. Each run holds after its edit until a test deletes its file there. */
 	readonly gateDir: string;
+	/** Where the server keeps each chat's and run's folders. */
+	readonly workspaceDir: string;
 	readonly pid: number;
 	restart(): Promise<void>;
 }
@@ -38,11 +40,13 @@ export const test = base.extend<{ honeypot: Honeypot }>({
 					);
 					const gateDir = join(dataDir, "gate");
 					mkdirSync(gateDir);
+					const workspaceDir = join(dataDir, "workspace");
 					const env = {
 						...process.env,
 						HONEYPOT_PORT: String(e2ePorts.server),
 						HONEYPOT_DB_PATH: join(dataDir, "honeypot.db"),
 						HONEYPOT_SKILLS_DIR: skillsDir,
+						HONEYPOT_WORKSPACE_DIR: workspaceDir,
 						HONEYPOT_RUNTIME: "stub",
 						HONEYPOT_STUB_GATE_DIR: gateDir,
 						GITHUB_API_URL: github.config.apiUrl.href,
@@ -53,6 +57,7 @@ export const test = base.extend<{ honeypot: Honeypot }>({
 					await use({
 						github,
 						gateDir,
+						workspaceDir,
 						get pid() {
 							return pidOf(server);
 						},
@@ -74,6 +79,18 @@ export const test = base.extend<{ honeypot: Honeypot }>({
 });
 
 export { expect };
+
+/** Lets the agent edit files without asking, for a test that is not about permissions. */
+export async function allowEdits(
+	request: APIRequestContext,
+	agentId: string,
+): Promise<void> {
+	const response = await request.put(
+		`/api/permissions/subjects/${agentId}/levels`,
+		{ data: { key: "edit", level: "allow" } },
+	);
+	expect(response.status()).toBe(200);
+}
 
 function pidOf(child: ChildProcess): number {
 	if (child.pid === undefined) throw new Error("the server has no pid");

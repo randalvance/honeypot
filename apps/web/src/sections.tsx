@@ -6,6 +6,7 @@ import { BoardPage } from "@/boards/board-page";
 import { BoardsPage } from "@/boards/boards-page";
 import { ChatNew, ChatPage, ChatThread } from "@/chat/chat-page";
 import { FactoryIndex, FactoryPage, RunDetail } from "@/factory/factory-page";
+import { InboxPage, PermissionHistoryPage } from "@/permissions/inbox-page";
 import { ProjectPage } from "@/projects/project-page";
 import { ProjectsPage } from "@/projects/projects-page";
 
@@ -17,6 +18,7 @@ export const sections = [
 	{ path: "boards", label: "Boards" },
 	{ path: "factory", label: "Factory" },
 	{ path: "chat", label: "Chat" },
+	{ path: "inbox", label: "Inbox" },
 ] as const;
 
 type SectionPath = (typeof sections)[number]["path"];
@@ -50,6 +52,10 @@ const sectionPages: Partial<Record<SectionPath, RouteObject[]>> = {
 				{ path: ":runId", element: <RunDetail /> },
 			],
 		},
+	],
+	inbox: [
+		{ index: true, element: <InboxPage /> },
+		{ path: "history", element: <PermissionHistoryPage /> },
 	],
 	chat: [
 		{

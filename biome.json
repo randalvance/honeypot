@@ -44,6 +44,7 @@
 				"apps/server/src/modules/agents/model.ts",
 				"apps/server/src/modules/boards/model.ts",
 				"apps/server/src/modules/chat/model.ts",
+				"apps/server/src/modules/permissions/model.ts",
 				"apps/server/src/modules/projects/model.ts",
 				"apps/server/src/modules/runs/model.ts"
 			],

@@ -20,6 +20,8 @@ import { boardsRoute, tasksRoute } from "./modules/boards/routes.ts";
 import type { Boards } from "./modules/boards/store.ts";
 import { chatsRoute } from "./modules/chat/routes.ts";
 import type { Chats } from "./modules/chat/store.ts";
+import { permissionsRoute } from "./modules/permissions/routes.ts";
+import type { PermissionsStore } from "./modules/permissions/store.ts";
 import { projectsRoute, repoSourcesRoute } from "./modules/projects/routes.ts";
 import type { Projects } from "./modules/projects/store.ts";
 import { runsRoute } from "./modules/runs/routes.ts";
@@ -33,6 +35,7 @@ export function createApp(
 	runs: Runs,
 	chats: Chats,
 	boards: Boards,
+	permissions: PermissionsStore,
 ) {
 	const app = new Hono().basePath("/api");
 	app.notFound((c) => c.json(notFound("route"), errorStatus.not_found));
@@ -48,12 +51,13 @@ export function createApp(
 		.route("/projects", projectsRoute(projects))
 		.route("/repo-sources", repoSourcesRoute(projects))
 		.route("/companion", companionRoute(agents))
-		.route("/agents", agentsRoute(agents))
+		.route("/agents", agentsRoute(agents, permissions))
 		.route("/skills", skillsRoute(library))
 		.route("/runs", runsRoute(runs))
 		.route("/chats", chatsRoute(chats))
 		.route("/boards", boardsRoute(boards))
-		.route("/tasks", tasksRoute(boards));
+		.route("/tasks", tasksRoute(boards))
+		.route("/permissions", permissionsRoute(permissions));
 }
 
 type ErrorResponses = {

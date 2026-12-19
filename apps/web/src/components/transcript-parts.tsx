@@ -28,9 +28,12 @@ function indexToolResults(
 export function TranscriptParts({
 	parts,
 	streaming = false,
+	notes,
 }: {
 	parts: readonly TranscriptPart[];
 	streaming?: boolean;
+	/** A line to show under a tool call, by the call's id. */
+	notes?: ReadonlyMap<string, string>;
 }) {
 	const results = indexToolResults(parts);
 	const toolCallIds = new Set<string>();
@@ -49,6 +52,7 @@ export function TranscriptParts({
 					index,
 					streaming && index === visible.length - 1,
 					results,
+					notes,
 				),
 			)}
 		</div>
@@ -60,6 +64,7 @@ function renderPart(
 	index: number,
 	isStreamingLast: boolean,
 	results: Map<string, ToolResultPart>,
+	notes: ReadonlyMap<string, string> | undefined,
 ) {
 	switch (part.kind) {
 		case "text":
@@ -81,34 +86,39 @@ function renderPart(
 			);
 		case "tool_call": {
 			const result = results.get(part.callId);
+			const note = notes?.get(part.callId);
 			return (
-				<Tool
+				<div
 					key={`tool-${part.callId}-${index}`}
-					defaultOpen={result?.isError ?? false}
-					className="mb-0"
+					className="flex flex-col gap-1"
 				>
-					<ToolHeader
-						type="dynamic-tool"
-						toolName={part.name}
-						title={part.name}
-						state={
-							result
-								? result.isError
-									? "output-error"
-									: "output-available"
-								: "input-available"
-						}
-					/>
-					<ToolContent>
-						<ToolInput input={part.input} />
-						{result && (
-							<ToolOutput
-								output={result.isError ? undefined : result.output}
-								errorText={result.isError ? result.output : undefined}
-							/>
-						)}
-					</ToolContent>
-				</Tool>
+					<Tool defaultOpen={result?.isError ?? false} className="mb-0">
+						<ToolHeader
+							type="dynamic-tool"
+							toolName={part.name}
+							title={part.name}
+							state={
+								result
+									? result.isError
+										? "output-error"
+										: "output-available"
+									: "input-available"
+							}
+						/>
+						<ToolContent>
+							<ToolInput input={part.input} />
+							{result && (
+								<ToolOutput
+									output={result.isError ? undefined : result.output}
+									errorText={result.isError ? result.output : undefined}
+								/>
+							)}
+						</ToolContent>
+					</Tool>
+					{note !== undefined && (
+						<p className="text-xs text-muted-foreground">{note}</p>
+					)}
+				</div>
 			);
 		}
 		case "tool_result":
