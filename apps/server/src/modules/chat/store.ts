@@ -7,6 +7,8 @@ import type { ServerEvent } from "../../events.ts";
 import { ApiError, notFound } from "../../http.ts";
 import { emptyProfile, type MemoryNote } from "../agents/model.ts";
 import type { Agents } from "../agents/store.ts";
+import type { Boards } from "../boards/store.ts";
+import { boardTools } from "../boards/tools.ts";
 import {
 	type Project,
 	type RepoRef,
@@ -59,11 +61,12 @@ export function createChats(deps: {
 	readonly db: Database;
 	readonly projects: Projects;
 	readonly agents: Agents;
+	readonly boards: Boards;
 	readonly workspaceDir: string;
 	readonly skillsDir: string;
 	readonly runtime: RuntimeConfig;
 }): Chats {
-	const { db, projects, agents } = deps;
+	const { db, projects, agents, boards } = deps;
 	const workspaceRoot = resolve(deps.workspaceDir);
 	const runtime = createRuntime(deps.runtime, { skillsDir: deps.skillsDir });
 	const live = new Map<
@@ -162,6 +165,14 @@ export function createChats(deps: {
 		const scratch = join(chatDir, "scratch");
 		const context = buildTurnContext(chat);
 		const repoPath = chat.repo && readablePath(chat.repo);
+		const tools =
+			chat.projectId === undefined
+				? undefined
+				: boardTools(
+						boards,
+						chat.projectId,
+						chat.agent.kind === "agent" ? chat.agent.agentId : undefined,
+					);
 
 		const failTurn = (message: string, sessionId?: string) => {
 			if (signal.aborted) return;
@@ -217,6 +228,7 @@ export function createChats(deps: {
 				skills: context.skills,
 				mcpServers: context.mcpServers,
 				prompt,
+				...(tools === undefined ? {} : { tools }),
 				onSessionId: (sessionId) => {
 					if (signal.aborted) return;
 					db.commit((tx) => {

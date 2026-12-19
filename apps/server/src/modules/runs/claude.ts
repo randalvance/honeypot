@@ -1,19 +1,23 @@
 import { cp, mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
+	createSdkMcpServer,
 	type Options,
 	query,
 	type SDKMessage,
 	type SDKResultMessage,
+	tool,
 } from "@anthropic-ai/claude-agent-sdk";
-import type { SkillRef } from "../agents/model.ts";
+import type { McpServerConfig, SkillRef } from "../agents/model.ts";
 import type { TranscriptPart } from "./model.ts";
-import type {
-	ChatTurn,
-	ChatTurnEnd,
-	RuntimeAdapter,
-	Session,
-	SessionEnd,
+import {
+	type AgentToolSet,
+	type ChatTurn,
+	type ChatTurnEnd,
+	type RuntimeAdapter,
+	type Session,
+	type SessionEnd,
+	toolServerName,
 } from "./runtime.ts";
 
 const pluginName = "honeypot";
@@ -223,13 +227,15 @@ function runOptions(
 		},
 		settingSources: [],
 		strictMcpConfig: true,
-		mcpServers: profile.mcpServers,
+		mcpServers: withTools(profile.mcpServers, session.tools),
 		plugins: plugin === undefined ? [] : [{ type: "local", path: plugin }],
 		skills: profile.skills.map((ref) => `${pluginName}:${ref}`),
 		permissionMode: "acceptEdits",
 		allowedTools: [
 			...allowedTools,
-			...Object.keys(profile.mcpServers).map((name) => `mcp__${name}`),
+			...Object.keys(withTools(profile.mcpServers, session.tools)).map(
+				(name) => `mcp__${name}`,
+			),
 		],
 		disallowedTools,
 		maxTurns: 100,
@@ -263,7 +269,7 @@ function chatOptions(
 			: { type: "preset", preset: "claude_code" },
 		settingSources: [],
 		strictMcpConfig: true,
-		mcpServers: { ...turn.mcpServers },
+		mcpServers: withTools(turn.mcpServers, turn.tools),
 		plugins: plugin === undefined ? [] : [{ type: "local", path: plugin }],
 		skills: turn.skills.map((ref) => `${pluginName}:${ref}`),
 		permissionMode: "acceptEdits",
@@ -281,7 +287,9 @@ function chatOptions(
 							(command) => `Bash(git -C ${path} ${command} *)`,
 						),
 					)),
-			...Object.keys(turn.mcpServers).map((name) => `mcp__${name}`),
+			...Object.keys(withTools(turn.mcpServers, turn.tools)).map(
+				(name) => `mcp__${name}`,
+			),
 		],
 		disallowedTools: [
 			...disallowedTools,
@@ -291,6 +299,31 @@ function chatOptions(
 		maxTurns: 100,
 		env: agentEnv(turn.scratch, turn.gitEnv),
 		abortController,
+	};
+}
+
+/** The agent's own MCP servers plus Honeypot's tools as an in-process server, which wins the name `honeypot`. */
+function withTools(
+	mcpServers: Readonly<Record<string, McpServerConfig>>,
+	set: AgentToolSet | undefined,
+): NonNullable<Options["mcpServers"]> {
+	if (set === undefined || set.tools.length === 0) return { ...mcpServers };
+	return {
+		...mcpServers,
+		[toolServerName]: createSdkMcpServer({
+			name: toolServerName,
+			instructions: set.instructions,
+			alwaysLoad: true,
+			tools: set.tools.map((entry) =>
+				tool(entry.name, entry.description, entry.input, async (input) => {
+					const result = await entry.call(input);
+					return {
+						content: [{ type: "text", text: result.output }],
+						isError: result.isError,
+					};
+				}),
+			),
+		}),
 	};
 }
 

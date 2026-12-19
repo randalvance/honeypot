@@ -19,6 +19,68 @@ export const RuntimeConfig = z.discriminatedUnion("kind", [
 ]);
 export type RuntimeConfig = z.infer<typeof RuntimeConfig>;
 
+export interface AgentToolResult {
+	readonly output: string;
+	readonly isError: boolean;
+}
+
+/** One tool that Honeypot gives an agent on top of the runtime's own. */
+export interface AgentTool {
+	readonly name: string;
+	readonly description: string;
+	/** The input's fields. An adapter shows them to the model. */
+	readonly input: z.ZodRawShape;
+	/** Checks the input against `input`, runs the tool, and never rejects. */
+	call(input: unknown): Promise<AgentToolResult>;
+}
+
+/**
+ * The tools of one run or chat turn. The store that builds them binds what they may reach,
+ * so an adapter passes each call through and decides nothing.
+ */
+export interface AgentToolSet {
+	/** How and when to use the tools. An adapter gives it to the model with them. */
+	readonly instructions: string;
+	readonly tools: readonly AgentTool[];
+}
+
+/** The MCP server name the tools appear under, so an agent calls `mcp__honeypot__<name>`. */
+export const toolServerName = "honeypot";
+
+export function agentToolName(tool: Pick<AgentTool, "name">): string {
+	return `mcp__${toolServerName}__${tool.name}`;
+}
+
+export function agentTool<Shape extends z.ZodRawShape>(definition: {
+	readonly name: string;
+	readonly description: string;
+	readonly input: Shape;
+	run(
+		input: z.infer<z.ZodObject<Shape>>,
+	): AgentToolResult | Promise<AgentToolResult>;
+}): AgentTool {
+	const schema = z.object(definition.input);
+	return {
+		name: definition.name,
+		description: definition.description,
+		input: definition.input,
+		async call(input) {
+			const parsed = schema.safeParse(input);
+			if (!parsed.success) {
+				return { output: z.prettifyError(parsed.error), isError: true };
+			}
+			try {
+				return await definition.run(parsed.data);
+			} catch (error) {
+				return {
+					output: error instanceof Error ? error.message : String(error),
+					isError: true,
+				};
+			}
+		},
+	};
+}
+
 /** Everything one agent needs to work one brief. The runs store builds it, so an adapter never reads the database. */
 export interface Session {
 	readonly runId: RunId;
@@ -33,6 +95,7 @@ export interface Session {
 	readonly project: Pick<Project, "name" | "context">;
 	readonly repo: RepoRef;
 	readonly brief: string;
+	readonly tools?: AgentToolSet;
 	readonly onPart?: (part: TranscriptPart) => void;
 }
 
@@ -54,6 +117,7 @@ export interface ChatTurn {
 	readonly skills: readonly SkillRef[];
 	readonly mcpServers: Readonly<Record<string, McpServerConfig>>;
 	readonly prompt: string;
+	readonly tools?: AgentToolSet;
 	readonly onSessionId?: (sessionId: string) => void;
 	readonly onPart?: (part: TranscriptPart) => void;
 }
