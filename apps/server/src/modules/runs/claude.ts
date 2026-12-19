@@ -244,8 +244,10 @@ function chatOptions(
 	abortController: AbortController,
 	deps: { readonly executablePath?: string },
 ): Options {
+	const { repoPath } = turn;
 	return {
 		cwd: turn.cwd,
+		...(repoPath === undefined ? {} : { additionalDirectories: [repoPath] }),
 		...(turn.resumeSessionId === undefined
 			? {}
 			: { resume: turn.resumeSessionId }),
@@ -267,11 +269,21 @@ function chatOptions(
 		permissionMode: "acceptEdits",
 		allowedTools: [
 			...allowedTools,
+			// Claude Code never auto-approves `cd <repo> && git`, so the repo's git goes through `git -C`.
+			...(repoPath === undefined
+				? []
+				: ["status", "diff", "log"].map(
+						(command) => `Bash(git -C ${repoPath} ${command} *)`,
+					)),
 			...Object.keys(turn.mcpServers).map((name) => `mcp__${name}`),
 		],
-		disallowedTools,
+		disallowedTools: [
+			...disallowedTools,
+			// An added directory lets `acceptEdits` approve `rm`, `mv`, and `sed` there. This rule denies those and the edit tools.
+			...(repoPath === undefined ? [] : [`Edit(/${repoPath}/**)`]),
+		],
 		maxTurns: 100,
-		env: agentEnv(turn.scratch),
+		env: agentEnv(turn.scratch, turn.gitEnv),
 		abortController,
 	};
 }

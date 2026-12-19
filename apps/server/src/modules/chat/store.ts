@@ -130,7 +130,7 @@ export function createChats(deps: {
 			const repoSummary =
 				chat.repo.kind === "github"
 					? `${chat.repo.owner}/${chat.repo.name} (default branch ${chat.repo.defaultBranch})`
-					: `${chat.repo.path} (default branch ${chat.repo.defaultBranch}, read-only reference — do not modify files there)`;
+					: `${chat.repo.path} (default branch ${chat.repo.defaultBranch}). You may read this folder and you may not change it. Your working directory is a separate empty folder, so name files here by absolute path, and run git as \`git -C ${chat.repo.path}\` with \`status\`, \`diff\`, or \`log\`. No other git command is allowed, and neither is \`cd\` into the folder before git.`;
 			sections.push(`# Repo\n\n${repoSummary}`);
 		}
 		if (memory.length > 0) {
@@ -201,6 +201,8 @@ export function createChats(deps: {
 				chatId: chat.id,
 				cwd,
 				scratch,
+				...(chat.repo?.kind === "local" ? { repoPath: chat.repo.path } : {}),
+				gitEnv: { GIT_CEILING_DIRECTORIES: chatDir },
 				...(resumeSessionId === undefined ? {} : { resumeSessionId }),
 				systemPrompt: context.systemPrompt,
 				skills: context.skills,

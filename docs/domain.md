@@ -254,4 +254,5 @@ A `SkillRef` is the name of a folder directly under the skills library. `mcpServ
 - A run on a local repo fetches the folder's default branch into Honeypot's own clone, so it starts from the last commit and never sees uncommitted changes. Honeypot never writes to the folder.
 - A chat runs at most one turn at a time. Sending a message while the chat is `running` fails with a conflict error.
 - A chat that names a `repo` also names its `projectId`, and that repo belongs to the project.
+- A chat on a local repo reads the folder and runs `git status`, `git diff`, and `git log` on it. It never writes to the folder.
 - A chat that is `running` when the server stops becomes `failed` when the server starts again, and its streaming message becomes `stopped`.
