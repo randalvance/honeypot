@@ -37,7 +37,7 @@ One module, `apps/server/src/modules/boards`, owns boards, tasks, and the issue 
 | Detached repos | A board shows a task only while its project still has the task's repo. The row stays, so attaching the repo again brings the task back. |
 | Agent tools | A chat or a run on a project that a board links gets two tools from an in-process MCP server named `honeypot`: `list_tasks` and `get_task`. Both only read. The tool set is built for one project and holds that project, so no input can name another project's task. A task lists its column on each board that links the project, with the board's name, and `list_tasks` can keep only the tasks assigned to the calling agent. |
 | Issue text | Titles, descriptions, labels, and assignees are written outside Honeypot. The tools return them as fields of a JSON result with a note that they are data, and the session's instructions say the same. The web app renders a description as Markdown through the component that renders chat text, which shows no raw HTML and blocks images and unsafe links. |
-| Events | `board.changed`, `tasks.synced`, and `task.assigned`. `task.assigned` carries the task, its project, and the agent, so a later feature can react to an assignment. |
+| Events | `board.changed`, `tasks.synced`, and `task.assigned`. `task.assigned` carries the task, its project, and the agent, and tells the web app to read the task again. |
 
 ## Consequences
 
