@@ -45,9 +45,9 @@ export interface ChatTurn {
 	/** The chat's own empty folder. It is never a repo, so the Claude session it keys stays resumable. */
 	readonly cwd: string;
 	readonly scratch: string;
-	/** The local repo the chat was started on. The agent may read it and run `git status`, `diff`, and `log` on it, and may not change it. */
+	/** The local repo the chat was started on. The agent may read it and run `git status`, `diff`, and `log` on it, and may not change it. The chats store leaves it out for a path that a permission rule would not take literally. */
 	readonly repoPath?: string;
-	/** Variables for any git the agent runs. They stop git in `cwd` from finding a repo in a parent folder. */
+	/** Variables for any git the agent runs. They stop git in `cwd` from finding a repo in a parent folder and from writing to a repo it only reads. */
 	readonly gitEnv: Readonly<Record<string, string>>;
 	readonly resumeSessionId?: string;
 	readonly systemPrompt: string;

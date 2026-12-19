@@ -441,6 +441,26 @@ test(
 			output: expect.stringMatching(/outside any Git repo$/),
 		});
 
+		const odd = join(dirname(dbPath), "bill(ing)*");
+		await initRepo(odd, "main");
+		const oddRes = await api.projects.$post({
+			json: { name: "Odd", repos: [odd] },
+		});
+		if (oddRes.status !== 201) throw new Error("expected 201");
+		const oddProject = (await oddRes.json()).project;
+		const [oddRepo] = oddProject.repos;
+		if (oddRepo.kind !== "local") throw new Error("expected a local repo");
+		expect(
+			(
+				await workspaceOf({
+					projectId: oddProject.id,
+					repo: oddRepo.path,
+					message: "hello",
+				})
+			).call,
+			"a path that a permission rule would read as a pattern is not handed over",
+		).not.toMatchObject({ input: { repoPath: expect.anything() } });
+
 		const onNothing = await workspaceOf({ message: "hello" });
 		expect(
 			onNothing.call,

@@ -270,10 +270,16 @@ function chatOptions(
 		allowedTools: [
 			...allowedTools,
 			// Claude Code never auto-approves `cd <repo> && git`, so the repo's git goes through `git -C`.
+			// A rule matches the command as written, so each spelling of the path needs its own rule.
 			...(repoPath === undefined
 				? []
-				: ["status", "diff", "log"].map(
-						(command) => `Bash(git -C ${repoPath} ${command} *)`,
+				: [
+						`"${repoPath}"`,
+						...(repoPath.includes(" ") ? [] : [repoPath]),
+					].flatMap((path) =>
+						["status", "diff", "log"].map(
+							(command) => `Bash(git -C ${path} ${command} *)`,
+						),
 					)),
 			...Object.keys(turn.mcpServers).map((name) => `mcp__${name}`),
 		],
