@@ -2,6 +2,8 @@ import type { RouteObject } from "react-router";
 import { AgentPage } from "@/agents/agent-page";
 import { AgentsIndex, AgentsPage } from "@/agents/agents-page";
 import { CompanionPage } from "@/agents/companion-page";
+import { BoardPage } from "@/boards/board-page";
+import { BoardsPage } from "@/boards/boards-page";
 import { ChatNew, ChatPage, ChatThread } from "@/chat/chat-page";
 import { FactoryIndex, FactoryPage, RunDetail } from "@/factory/factory-page";
 import { ProjectPage } from "@/projects/project-page";
@@ -12,7 +14,7 @@ export const sections = [
 	{ path: "agents", label: "Agents" },
 	{ path: "workflows", label: "Workflows" },
 	{ path: "playbooks", label: "Playbooks" },
-	{ path: "board", label: "Board" },
+	{ path: "boards", label: "Boards" },
 	{ path: "factory", label: "Factory" },
 	{ path: "chat", label: "Chat" },
 ] as const;
@@ -34,6 +36,11 @@ const sectionPages: Partial<Record<SectionPath, RouteObject[]>> = {
 				{ path: ":agentId", element: <AgentPage /> },
 			],
 		},
+	],
+	boards: [
+		{ index: true, element: <BoardsPage /> },
+		{ path: ":boardId", element: <BoardPage /> },
+		{ path: ":boardId/tasks/:taskId", element: <BoardPage /> },
 	],
 	factory: [
 		{

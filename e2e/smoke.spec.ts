@@ -6,7 +6,7 @@ const epicSections = [
 	"Agents",
 	"Workflows",
 	"Playbooks",
-	"Board",
+	"Boards",
 	"Factory",
 	"Chat",
 ];
