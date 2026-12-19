@@ -9,6 +9,7 @@ import {
 	type ContextEntry,
 	ContextId,
 	type ContextInput,
+	type LocalOrigin,
 	type NewProject,
 	type Project,
 	ProjectId,
@@ -35,6 +36,13 @@ export interface Projects {
 	detachRepo(id: ProjectId, key: RepoKey): void;
 	/** Resolves the source as create and attach do, and throws as they do, but writes nothing. */
 	inspect(source: RepoSource): Promise<RepoInspection>;
+	/**
+	 * Reads the `origin` remote of every local repo of these projects again and stores what changed.
+	 * Returns the folders it could not read, each with what to do. Such a repo keeps the origin it had.
+	 */
+	refreshOrigins(
+		ids: readonly ProjectId[],
+	): Promise<{ readonly repo: RepoKey; readonly message: string }[]>;
 	addContext(id: ProjectId, input: ContextInput): ContextEntry;
 	editContext(
 		id: ProjectId,
@@ -224,6 +232,55 @@ export function createProjects(deps: {
 			}
 		},
 
+		async refreshOrigins(ids) {
+			const folders = new Map<RepoKey, LocalOrigin | undefined>();
+			for (const id of ids) {
+				for (const repo of get(id).repos) {
+					if (repo.kind === "local") folders.set(repoKey(repo), repo.origin);
+				}
+			}
+			const unreadable: { repo: RepoKey; message: string }[] = [];
+			const moved = new Map<RepoKey, LocalOrigin>();
+			await Promise.all(
+				[...folders].map(async ([key, before]) => {
+					try {
+						const origin = await local.origin(key);
+						if (JSON.stringify(origin) !== JSON.stringify(before)) {
+							moved.set(key, origin);
+						}
+					} catch (error) {
+						unreadable.push({
+							repo: key,
+							message: error instanceof Error ? error.message : String(error),
+						});
+					}
+				}),
+			);
+			if (moved.size > 0) {
+				db.commit((tx) => {
+					const events: ServerEvent[] = [];
+					for (const id of new Set(ids)) {
+						let wrote = 0;
+						for (const [key, origin] of moved) {
+							wrote += tx
+								.update(projectRepos)
+								.set({ origin })
+								.where(
+									and(
+										eq(projectRepos.projectId, id),
+										eq(projectRepos.key, key),
+									),
+								)
+								.run().changes;
+						}
+						if (wrote > 0) events.push(...changed(id));
+					}
+					return { value: undefined, events };
+				});
+			}
+			return unreadable.sort((a, b) => (a.repo < b.repo ? -1 : 1));
+		},
+
 		addContext(id, input) {
 			return db.commit((tx) => {
 				requireProject(tx, id);
@@ -282,11 +339,15 @@ function repoRow(
 		kind: repo.kind,
 		key: repoKey(repo),
 		defaultBranch: repo.defaultBranch,
+		origin: repo.kind === "local" ? (repo.origin ?? null) : null,
 	};
 }
 
 function toRepoRef(row: typeof projectRepos.$inferSelect): RepoRef {
-	return repoRef(row.kind, row.key, row.defaultBranch);
+	const repo = repoRef(row.kind, row.key, row.defaultBranch);
+	return repo.kind === "local" && row.origin !== null
+		? { ...repo, origin: row.origin }
+		: repo;
 }
 
 function nonEmpty(repos: RepoRef[] | undefined): [RepoRef, ...RepoRef[]] {

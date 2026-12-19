@@ -1,3 +1,13 @@
+import {
+	existsSync,
+	mkdirSync,
+	readdirSync,
+	readFileSync,
+	realpathSync,
+	rmSync,
+	statSync,
+	writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { hc } from "hono/client";
 import { expect, onTestFinished, test, vi } from "vitest";
@@ -11,7 +21,7 @@ import type {
 	TaskId,
 } from "../src/modules/boards/model.ts";
 import type { ProjectId } from "../src/modules/projects/model.ts";
-import { initRepo } from "./git.ts";
+import { git, initRepo } from "./git.ts";
 import { type StubRepo, startGitHubStub } from "./github-stub.ts";
 import {
 	errorOf,
@@ -21,12 +31,52 @@ import {
 	tempDbPath,
 } from "./support.ts";
 
-async function serve(repos: Record<string, StubRepo>) {
+/** `serverUrl` stands in for the GitHub host that remotes name. Without it, repos clone from the stub's folder. */
+async function serve(repos: Record<string, StubRepo>, serverUrl?: URL) {
 	const github = await startGitHubStub(repos);
 	onTestFinished(() => github.close());
+	originRoot = github.config.serverUrl;
 	const dbPath = tempDbPath();
-	const server = await startFresh(dbPath, { github: github.config });
+	const server = await startFresh(dbPath, {
+		github: { ...github.config, ...(serverUrl ? { serverUrl } : {}) },
+	});
 	return { github, server, dbPath, api: hc<AppType>(server.url.href).api };
+}
+
+let originRoot: URL;
+
+/** The URL a clone of `name` from the stub has as its origin. */
+const originUrl = (name: string) => new URL(`${name}.git`, originRoot).href;
+
+/** A repo in a new folder beside the database, with `origin` set to `remote` and nothing pushed. */
+async function localRepo(dbPath: string, name: string, remote?: string) {
+	const folder = join(dirname(dbPath), name);
+	await initRepo(folder, "main");
+	if (remote !== undefined)
+		await git(folder, "remote", "add", "origin", remote);
+	return realpathSync(folder);
+}
+
+/** Every file of the folder with its size and time of last change, `.git` included. */
+function folderState(folder: string): string[] {
+	return readdirSync(folder, { recursive: true, withFileTypes: true })
+		.filter((entry) => entry.isFile())
+		.map((entry) => {
+			const path = join(entry.parentPath, entry.name);
+			const { size, mtimeMs } = statSync(path);
+			return `${path} ${size} ${mtimeMs}`;
+		})
+		.sort();
+}
+
+async function readProject(api: Api, projectId: ProjectId) {
+	const response = await api.projects[":projectId"].$get({
+		param: { projectId },
+	});
+	if (response.status !== 200) {
+		throw new Error(`get project answered ${response.status}`);
+	}
+	return (await response.json()).project;
 }
 
 type Served = Awaited<ReturnType<typeof serve>>;
@@ -1010,34 +1060,280 @@ test("deleting a board keeps its tasks for the next board", async () => {
 	]);
 });
 
-test("a project with only a local repo may be on a board, and nothing syncs from it", async () => {
+test("a local repo whose origin is a GitHub repo syncs that repo's issues, and the project names the repo", async () => {
+	const { api, dbPath, github, server } = await serve(
+		{
+			"acme/api": {
+				defaultBranch: "main",
+				issues: [{ number: 1, title: "Api", labels: ["status: ready"] }],
+			},
+		},
+		new URL("https://github.com/"),
+	);
+	const folder = await localRepo(
+		dbPath,
+		"api",
+		"https://mira:s3cr3t-token@github.com/acme/api.git",
+	);
+	const before = folderState(folder);
+	const project = await createProject(api, "API", [folder]);
+	expect(project.repos).toEqual([
+		expect.objectContaining({
+			kind: "local",
+			origin: { kind: "github", repo: "acme/api" },
+		}),
+	]);
+	const board = await createBoard(api, "Launch", [project.id]);
+
+	expect(await sync(api, board.id)).toMatchObject({
+		added: 1,
+		board: { sync: { kind: "idle" }, lastSyncedAt: expect.any(String) },
+	});
+	const { tasks } = await readBoard(api, board.id);
+	expect(tasks).toMatchObject([
+		{
+			projectId: project.id,
+			title: "Api",
+			status: "ready",
+			issue: { repo: { owner: "acme", name: "api" }, number: 1 },
+		},
+	]);
+	expect(github.requests).toEqual(["/repos/acme/api/issues"]);
+	expect(folderState(folder), "the folder is as it was").toEqual(before);
+	const events = await readEvents(server.url, {
+		after: 0,
+		count: await headSeq(server.url),
+	});
+	for (const stored of [
+		readFileSync(dbPath, "latin1"),
+		existsSync(`${dbPath}-wal`) ? readFileSync(`${dbPath}-wal`, "latin1") : "",
+		JSON.stringify([events, project, tasks]),
+	]) {
+		expect(stored).not.toContain("s3cr3t-token");
+		expect(stored).not.toContain("mira");
+	}
+});
+
+test("reading a local repo's origin runs nothing the folder's Git config names", async () => {
+	const { api, dbPath } = await serve({
+		"acme/api": {
+			defaultBranch: "main",
+			issues: [{ number: 1, title: "Api" }],
+		},
+	});
+	const folder = await localRepo(dbPath, "api");
+	const marker = join(dirname(dbPath), "ran");
+	const script = join(dirname(dbPath), "mark.sh");
+	writeFileSync(script, `#!/bin/sh\ntouch ${marker}\n`, { mode: 0o755 });
+	for (const key of ["core.fsmonitor", "core.pager", "core.sshCommand"]) {
+		await git(folder, "config", key, script);
+	}
+	mkdirSync(join(folder, ".git", "hooks"), { recursive: true });
+	for (const hook of ["post-checkout", "reference-transaction", "pre-commit"]) {
+		writeFileSync(
+			join(folder, ".git", "hooks", hook),
+			`#!/bin/sh\ntouch ${marker}\n`,
+			{
+				mode: 0o755,
+			},
+		);
+	}
+	const before = folderState(folder);
+	const project = await createProject(api, "API", [folder]);
+	const board = await createBoard(api, "Launch", [project.id]);
+	await git(folder, "remote", "add", "origin", originUrl("acme/api"));
+	const withRemote = folderState(folder);
+	expect(withRemote).not.toEqual(before);
+
+	expect(await sync(api, board.id)).toMatchObject({ added: 1 });
+	expect(existsSync(marker), "no hook or configured command ran").toBe(false);
+	expect(folderState(folder)).toEqual(withRemote);
+});
+
+test("a local repo with no origin, or one on another host, syncs nothing and says why, until its origin names a GitHub repo", async () => {
+	const { api, dbPath, github } = await serve(
+		{
+			"acme/api": {
+				defaultBranch: "main",
+				issues: [{ number: 1, title: "Api" }],
+			},
+		},
+		new URL("https://github.com/"),
+	);
+	const folder = await localRepo(dbPath, "design-system");
+	const local = await createProject(api, "Design", [folder]);
+	expect(local.repos).toMatchObject([{ origin: { kind: "none" } }]);
+	const board = await createBoard(api, "Design", [local.id]);
+	const refused = await api.boards[":boardId"].sync.$post({
+		param: { boardId: board.id },
+	});
+	expect(refused.status).toBe(409);
+	expect((await errorOf(refused)).message).toContain("origin remote");
+	expect((await readBoard(api, board.id)).board).toMatchObject({
+		sync: { kind: "idle" },
+	});
+
+	await git(
+		folder,
+		"remote",
+		"add",
+		"origin",
+		"https://mira:s3cr3t@gitlab.example/acme/api.git",
+	);
+	const elsewhere = await api.boards[":boardId"].sync.$post({
+		param: { boardId: board.id },
+	});
+	expect(elsewhere.status).toBe(409);
+	expect((await readProject(api, local.id)).repos).toEqual([
+		expect.objectContaining({
+			origin: { kind: "elsewhere", host: "gitlab.example" },
+		}),
+	]);
+	expect(github.requests, "GitHub was not asked").toEqual([]);
+
+	await git(
+		folder,
+		"remote",
+		"set-url",
+		"origin",
+		"git@github.com:Acme/API.git",
+	);
+	expect(await sync(api, board.id)).toMatchObject({ added: 1 });
+	expect((await readProject(api, local.id)).repos).toMatchObject([
+		{ origin: { kind: "github", repo: "Acme/API" } },
+	]);
+	expect((await readBoard(api, board.id)).tasks).toMatchObject([
+		{ title: "Api", projectId: local.id },
+	]);
+});
+
+test("a board with a GitHub project and a local project with no origin syncs the GitHub one", async () => {
 	const { api, dbPath, github } = await serve({
 		"acme/api": {
 			defaultBranch: "main",
 			issues: [{ number: 1, title: "Api" }],
 		},
 	});
-	const folder = join(dirname(dbPath), "design-system");
-	await initRepo(folder, "main");
-	const local = await createProject(api, "Design", [folder]);
-	const board = await createBoard(api, "Design", [local.id]);
-	const refused = await api.boards[":boardId"].sync.$post({
-		param: { boardId: board.id },
-	});
-	expect(refused.status).toBe(409);
-	expect((await errorOf(refused)).message).toContain("GitHub repo");
-	expect((await readBoard(api, board.id)).board.sync).toEqual({ kind: "idle" });
-
+	const local = await createProject(api, "Design", [
+		await localRepo(dbPath, "design-system"),
+	]);
 	const hosted = await createProject(api, "API", ["acme/api"]);
-	await api.boards[":boardId"].$put({
-		param: { boardId: board.id },
-		json: { name: "Design", projectIds: [local.id, hosted.id], statusLabels },
+	const board = await createBoard(api, "Both", [local.id, hosted.id]);
+	expect(await sync(api, board.id)).toMatchObject({
+		added: 1,
+		board: { sync: { kind: "idle" } },
 	});
-	expect(await sync(api, board.id)).toMatchObject({ added: 1 });
 	expect(
 		github.requests.filter((path) => path.endsWith("/issues")),
 		"only the GitHub repo is read",
 	).toEqual(["/repos/acme/api/issues"]);
+});
+
+test("a changed origin takes the old repo's tasks off the board and keeps them, so changing it back returns them with their agent", async () => {
+	const { api, dbPath } = await serve({
+		"acme/api": {
+			defaultBranch: "main",
+			issues: [{ number: 1, title: "Api" }],
+		},
+		"acme/web": {
+			defaultBranch: "main",
+			issues: [{ number: 1, title: "Web" }],
+		},
+	});
+	const folder = await localRepo(dbPath, "shop", originUrl("acme/api"));
+	const project = await createProject(api, "Shop", [folder]);
+	const board = await createBoard(api, "Launch", [project.id]);
+	await sync(api, board.id);
+	const [apiTask] = (await readBoard(api, board.id)).tasks;
+	if (!apiTask) throw new Error("no task");
+	const scout = await createAgent(api, "Scout");
+	await assign(api, apiTask.id, scout.id);
+
+	await git(folder, "remote", "set-url", "origin", originUrl("acme/web"));
+	expect(
+		(await readBoard(api, board.id)).tasks.map((t) => t.title),
+		"the stored origin holds until a sync reads the folder again",
+	).toEqual(["Api"]);
+	expect(await sync(api, board.id)).toMatchObject({ added: 1 });
+	expect((await readBoard(api, board.id)).tasks.map((t) => t.title)).toEqual([
+		"Web",
+	]);
+
+	await git(folder, "remote", "set-url", "origin", `${originUrl("ACME/api")}/`);
+	expect(await sync(api, board.id)).toMatchObject({ added: 0 });
+	expect((await readBoard(api, board.id)).tasks).toMatchObject([
+		{ id: apiTask.id, title: "Api", agent: { id: scout.id } },
+	]);
+});
+
+test("one repo that a project has as a local folder and as a GitHub repo gives one task for each issue", async () => {
+	const { api, dbPath, github } = await serve({
+		"acme/api": {
+			defaultBranch: "main",
+			issues: [
+				{ number: 1, title: "One" },
+				{ number: 2, title: "Two" },
+			],
+		},
+	});
+	const folder = await localRepo(dbPath, "api", originUrl("acme/api"));
+	const both = await createProject(api, "Both", ["acme/api", folder]);
+	const board = await createBoard(api, "Launch", [both.id]);
+	expect(await sync(api, board.id)).toMatchObject({ added: 2 });
+	expect(
+		(await readBoard(api, board.id)).tasks.map((t) => t.issue.number).sort(),
+	).toEqual([1, 2]);
+	expect(github.requests.filter((path) => path.endsWith("/issues"))).toEqual([
+		"/repos/acme/api/issues",
+	]);
+	expect((await listBoards(api))[0]?.counts.backlog).toBe(2);
+
+	const folderOnly = await createProject(api, "Folder", [folder]);
+	await api.boards[":boardId"].$put({
+		param: { boardId: board.id },
+		json: {
+			name: "Launch",
+			projectIds: [both.id, folderOnly.id],
+			statusLabels,
+		},
+	});
+	const before = github.requests.length;
+	expect(
+		await sync(api, board.id),
+		"each project has its own task for an issue",
+	).toMatchObject({ added: 2 });
+	expect(github.requests.slice(before), "the repo is read once").toEqual([
+		"/repos/acme/api/issues",
+	]);
+	expect(await sync(api, board.id)).toMatchObject({ added: 0, updated: 0 });
+	expect((await readBoard(api, board.id)).tasks).toHaveLength(4);
+});
+
+test("a local folder that is gone fails the sync with what to do, and its tasks still sync from the origin read before", async () => {
+	const { api, dbPath, github } = await serve({
+		"acme/api": {
+			defaultBranch: "main",
+			issues: [{ number: 1, title: "Api" }],
+		},
+	});
+	const folder = await localRepo(dbPath, "api", originUrl("acme/api"));
+	const project = await createProject(api, "API", [folder]);
+	const board = await createBoard(api, "Launch", [project.id]);
+	await sync(api, board.id);
+
+	rmSync(folder, { recursive: true });
+	github.issues("acme/api").push({ number: 2, title: "Later" });
+	const result = await sync(api, board.id);
+	expect(result).toMatchObject({
+		added: 1,
+		board: {
+			sync: {
+				kind: "failed",
+				failures: [{ repo: folder, reason: "folder_unreadable" }],
+			},
+		},
+	});
+	expect((await readBoard(api, board.id)).tasks).toHaveLength(2);
 });
 
 test("a repo detached from its project takes its tasks off the board, and attaching it again brings them back", async () => {

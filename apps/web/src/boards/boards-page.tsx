@@ -39,9 +39,9 @@ import {
 	ago,
 	failureTitle,
 	GithubMark,
+	nothingToSync,
 	ProjectChip,
 	statusLabel,
-	syncable,
 	taskStatuses,
 	useNow,
 } from "@/boards/parts";
@@ -85,7 +85,11 @@ export function SyncStatus({
 			</span>
 		);
 	}
-	if (!syncable(board, projects)) {
+	if (
+		nothingToSync(
+			projects.filter((project) => board.projectIds.includes(project.id)),
+		)
+	) {
 		return (
 			<span className={cn(base, "text-muted-foreground")}>Nothing to sync</span>
 		);

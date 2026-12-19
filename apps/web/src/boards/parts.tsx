@@ -1,6 +1,7 @@
 import type {
-	Board,
+	LocalRepoRef,
 	ProjectSummary,
+	RepoRef,
 	StatusLabels,
 	SyncFailure,
 	TaskStatus,
@@ -76,6 +77,7 @@ export const failureTitle: Record<SyncFailure["reason"], string> = {
 	rate_limited: "GitHub rate limit reached",
 	repo_unreadable: "Repo cannot be read",
 	github_unavailable: "GitHub did not answer",
+	folder_unreadable: "Local folder cannot be read",
 };
 
 export function failureBody(failure: SyncFailure): string {
@@ -90,16 +92,56 @@ export function failureBody(failure: SyncFailure): string {
 			return `Honeypot's GitHub sign-in cannot read the issues of ${failure.repo}. The repo may be gone, or the token may lack access to it.`;
 		case "github_unavailable":
 			return `GitHub failed while reading ${failure.repo}. Its tickets are as they were.`;
+		case "folder_unreadable":
+			return `${failure.message} Until then the board syncs from the GitHub repo that folder named before, when it named one.`;
 	}
 }
 
-export const githubRepos = (project: ProjectSummary) =>
-	project.repos.filter((repo) => repo.kind === "github");
+/** The GitHub repo a sync reads for this repo, as `owner/name`: itself, or the one a local repo's origin remote names. */
+export const issueRepo = (repo: RepoRef): string | undefined =>
+	repo.kind === "github"
+		? `${repo.owner}/${repo.name}`
+		: repo.origin?.kind === "github"
+			? repo.origin.repo
+			: undefined;
 
-export const syncable = (board: Board, projects: readonly ProjectSummary[]) =>
-	projects.some(
-		(project) =>
-			board.projectIds.includes(project.id) && githubRepos(project).length > 0,
+/** Whether a sync of these projects can read nothing: each repo is a local one whose origin was read and names no GitHub repo. */
+export const nothingToSync = (projects: readonly ProjectSummary[]) =>
+	projects.every((project) =>
+		project.repos.every(
+			(repo) =>
+				repo.kind === "local" &&
+				repo.origin !== undefined &&
+				repo.origin.kind !== "github",
+		),
+	);
+
+/** Why no issues sync from a local repo and what to do, or `undefined` when its origin names a GitHub repo. */
+function originProblem(repo: LocalRepoRef): string | undefined {
+	if (repo.origin === undefined) {
+		return "Its origin remote has not been read yet. Sync now reads it.";
+	}
+	switch (repo.origin.kind) {
+		case "github":
+			return undefined;
+		case "none":
+			return "It has no origin remote. In that folder, run git remote add origin with the GitHub repo's URL, then sync.";
+		case "elsewhere":
+			return repo.origin.host
+				? `Its origin remote is on ${repo.origin.host}, which is not the GitHub host this server reads. Point origin at the GitHub repo, then sync.`
+				: "Its origin remote is not a GitHub repo URL. Point origin at the GitHub repo, then sync.";
+	}
+}
+
+/** The local repos of these projects that no issues sync from, each with why. */
+export const unsyncedFolders = (projects: readonly ProjectSummary[]) =>
+	projects.flatMap((project) =>
+		project.repos.flatMap((repo) => {
+			const problem = repo.kind === "local" ? originProblem(repo) : undefined;
+			return repo.kind === "local" && problem !== undefined
+				? [{ project, repo, problem }]
+				: [];
+		}),
 	);
 
 /** `api#12`: short enough for a card. The panel shows the full repo. */
@@ -156,13 +198,39 @@ export function FromGithub() {
 	);
 }
 
-export function ProjectChip({ name }: { name: string }) {
+/** `syncsFrom` names the GitHub repos that the project's local repos sync issues from. */
+export function ProjectChip({
+	name,
+	syncsFrom = [],
+}: {
+	name: string;
+	syncsFrom?: readonly string[];
+}) {
 	return (
-		<span className="inline-flex h-6 items-center rounded-md border bg-background px-1.5 text-xs">
+		<span className="inline-flex h-6 items-center gap-1.5 rounded-md border bg-background px-1.5 text-xs">
 			<span className="truncate">{name}</span>
+			{syncsFrom.map((repo) => (
+				<span
+					key={repo}
+					className="inline-flex items-center gap-1 text-muted-foreground"
+				>
+					<GithubMark className="size-3" />
+					<span className="sr-only">local repo, issues sync from</span>
+					{repo}
+				</span>
+			))}
 		</span>
 	);
 }
+
+/** The GitHub repos that a project's local repos sync issues from, each once. */
+export const localIssueRepos = (project: ProjectSummary) => [
+	...new Set(
+		project.repos.flatMap((repo) =>
+			repo.kind === "local" ? (issueRepo(repo) ?? []) : [],
+		),
+	),
+];
 
 /** A task's GitHub labels. The ones that set its column on this board carry a tag mark. */
 export function IssueLabels({

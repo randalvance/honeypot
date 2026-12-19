@@ -23,10 +23,12 @@ import { FolderIcon, XIcon } from "lucide-react";
 import { useId, useState } from "react";
 import {
 	GithubMark,
-	githubRepos,
+	issueRepo,
+	nothingToSync,
 	statusLabel,
 	suggestedStatusLabels,
 	taskStatuses,
+	unsyncedFolders,
 } from "@/boards/parts";
 import { client, unwrap } from "@/lib/api";
 import { boardQueries, projectQueries } from "@/lib/queries";
@@ -79,9 +81,7 @@ export function BoardDialog({
 	const linked = (projects.data ?? []).filter((project) =>
 		draft.projectIds.includes(project.id),
 	);
-	const noGithub =
-		linked.length > 0 &&
-		linked.every((project) => githubRepos(project).length === 0);
+	const noGithub = linked.length > 0 && nothingToSync(linked);
 	const valid = draft.name.trim() !== "" && draft.projectIds.length > 0;
 
 	return (
@@ -146,8 +146,9 @@ export function BoardDialog({
 							)}
 							{noGithub && (
 								<p className="text-xs text-muted-foreground">
-									None of the linked projects has a GitHub repo, so this board
-									will stay empty.
+									None of the linked projects has a GitHub repo, or a local repo
+									whose origin remote is one, so this board stays empty until
+									one does.
 								</p>
 							)}
 						</fieldset>
@@ -217,15 +218,26 @@ function ProjectRow({
 								>
 									<FolderIcon aria-hidden="true" className="size-3" />
 									{repo.path}
+									{issueRepo(repo) && (
+										<>
+											<span className="sr-only">syncs issues from</span>
+											<GithubMark className="size-3" />
+											{issueRepo(repo)}
+										</>
+									)}
 								</span>
 							),
 						)}
 					</span>
-					{githubRepos(project).length === 0 && (
-						<span className="block text-xs text-warning-foreground">
-							Local repo only. There are no GitHub issues to sync.
+					{unsyncedFolders([project]).map(({ repo, problem }) => (
+						<span
+							key={repo.path}
+							className="block text-xs text-warning-foreground"
+						>
+							{project.repos.length > 1 && `${repo.name}: `}
+							No issues sync from this local repo. {problem}
 						</span>
-					)}
+					))}
 				</span>
 			</label>
 		</li>

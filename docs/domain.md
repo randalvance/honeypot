@@ -15,6 +15,7 @@ This page defines the words Honeypot uses and the data shape behind each one. Co
 | Project | The owner of a body of work. A project has one or more repos and context. |
 | Repo | A Git repo that a project works in. It is a GitHub repo or a local repo. |
 | Local repo | A Git repo in a folder on the server's disk. Honeypot reads it and never writes to it. |
+| Origin | What a local repo's `origin` remote names, as Honeypot last read it: a GitHub repo, no remote, or somewhere else. An issue sync reads the issues of a GitHub origin. |
 | Repo key | One repo's identity: `owner/name` for a GitHub repo and the folder's path for a local repo. |
 | Repo source | What a person types to name a repo: `owner/name`, a GitHub URL, or an absolute folder path. |
 | Repo inspection | What Honeypot reads about a repo source before it is added: the repo it names, the projects that already have it, and a local repo's uncommitted changes. It writes nothing. |
@@ -72,7 +73,12 @@ interface Project {
 
 type RepoRef =
 	| { kind: "github"; owner: string; name: string; defaultBranch: string }
-	| { kind: "local"; path: string; name: string; defaultBranch: string };
+	| { kind: "local"; path: string; name: string; defaultBranch: string; origin?: LocalOrigin };
+
+type LocalOrigin =
+	| { kind: "github"; repo: string }
+	| { kind: "none" }
+	| { kind: "elsewhere"; host?: string };
 
 type RepoSource =
 	| { kind: "github"; repo: string }
@@ -187,7 +193,7 @@ type TaskActivity =
 
 interface SyncFailure {
 	repo: RepoKey;
-	reason: "auth_expired" | "rate_limited" | "repo_unreadable" | "github_unavailable";
+	reason: "auth_expired" | "rate_limited" | "repo_unreadable" | "github_unavailable" | "folder_unreadable";
 	message: string;
 	retryAt?: string;
 }
@@ -279,9 +285,9 @@ A run copies its repo and its agent's name when it starts, so it reads the same 
 
 A chat stores its agent snapshot, optional project and repo, and `claudeSessionId` once the runtime reports one. Follow-up turns pass that session id back to the runtime to continue the same conversation. Each assistant message accumulates `TranscriptPart` entries as the runtime streams them.
 
-A task belongs to one project and one issue, so two projects that share a repo each have their own task for an issue. `assignees` holds the issue's GitHub logins, and `agent` is the Honeypot agent a person assigned the task to. The two are separate, and `agent` is never written to GitHub. `synced` says what the last sync of the task's repo did to it. `updatedAt` is when the issue last changed on GitHub. An issue state of `missing` means GitHub no longer shows the issue: it was deleted or transferred, or the token cannot read it. A `BoardTask` is a task as one board shows it: `status` is its column there, and `statusLabels` holds the task's labels that put it there. An `assigned` or `unassigned` entry keeps the agent's name as it was, so it reads the same after the agent is renamed or deleted. `TaskActor` has one kind, because Honeypot has no accounts and only a person assigns. A board's `lastSyncedAt` is the last sync that read every repo. A `failed` sync names each repo it could not read, and the other repos did sync. When workflows arrive, a task gains `playbook`.
+A task belongs to one project and one issue, so two projects that share a repo each have their own task for an issue. `assignees` holds the issue's GitHub logins, and `agent` is the Honeypot agent a person assigned the task to. The two are separate, and `agent` is never written to GitHub. `synced` says what the last sync of the task's repo did to it. `updatedAt` is when the issue last changed on GitHub. An issue state of `missing` means GitHub no longer shows the issue: it was deleted or transferred, or the token cannot read it. A `BoardTask` is a task as one board shows it: `status` is its column there, and `statusLabels` holds the task's labels that put it there. An `assigned` or `unassigned` entry keeps the agent's name as it was, so it reads the same after the agent is renamed or deleted. `TaskActor` has one kind, because Honeypot has no accounts and only a person assigns. A board's `lastSyncedAt` is the last sync that read every repo. A `failed` sync names each repo it could not read, and the other repos did sync. A failure's `repo` is a GitHub repo's key, or for `folder_unreadable` the path of a local repo whose origin could not be read. When workflows arrive, a task gains `playbook`.
 
-A local repo's `path` is the top level of its Git repo with symlinks resolved, so a subfolder names its repo's top level. Its `name` is the folder's name, and its `defaultBranch` is the branch checked out when it was added. A repo's key is `owner/name` or the path. The API names a repo by its key, and GitHub keys compare ignoring case while local keys compare exactly. A repo source is parsed from one string: `https://github.com/owner/name`, `git@github.com:owner/name.git`, and `owner/name` name a GitHub repo, and a string that starts with `/` or `~` names a folder, with `~` as the server's home folder. A repo inspection's `uncommitted` counts the lines `git status --porcelain` prints in the folder, untracked files included.
+A local repo's `path` is the top level of its Git repo with symlinks resolved, so a subfolder names its repo's top level. Its `name` is the folder's name, and its `defaultBranch` is the branch checked out when it was added. A repo's key is `owner/name` or the path. The API names a repo by its key, and GitHub keys compare ignoring case while local keys compare exactly. A repo source is parsed from one string: `https://github.com/owner/name`, `git@github.com:owner/name.git`, and `owner/name` name a GitHub repo, and a string that starts with `/` or `~` names a folder, with `~` as the server's home folder. A local repo's `origin` is set on a project's repo and on a repo inspection, and never on the repo a run or a chat copies. It is unset for a repo stored before Honeypot read origins, until the next issue sync. A `github` origin's `repo` is `owner/name` as the remote spells it. The remote may be `https://host/owner/name`, `ssh://git@host/owner/name`, or `git@host:owner/name`, each with or without `.git`, where the host is the one in `GITHUB_SERVER_URL`. An `elsewhere` origin is a remote on another host or one that names no repo. It keeps the host and nothing else of the URL, so a user name or a token in a remote URL is never stored or shown. A repo inspection's `uncommitted` counts the lines `git status --porcelain` prints in the folder, untracked files included.
 
 A `SkillRef` is the name of a folder directly under the skills library. `mcpServers` has the shape of the `mcpServers` map in a Claude Code `.mcp.json` file. Each key is a server name, and a stdio entry may leave out its `type`.
 
@@ -306,12 +312,15 @@ A `SkillRef` is the name of a folder directly under the skills library. `mcpServ
 - A chat that names a `repo` also names its `projectId`, and that repo belongs to the project.
 - A chat on a local repo reads the folder and runs `git status`, `git diff`, and `git log` on it. It never writes to the folder.
 - A chat that is `running` when the server stops becomes `failed` when the server starts again, and its streaming message becomes `stopped`.
-- A board links at least one project, and each project at most once. A project with no GitHub repo may be on a board, and nothing syncs from it.
-- A board shows every task of its projects whose repo the project still has. Deleting a board deletes no task.
+- Honeypot reads a local repo's origin when the repo is added and at the start of every issue sync of a board that links its project. The read asks Git for the folder's remotes. It runs no hook, contacts no remote, and writes nothing to the folder.
+- A board links at least one project, and each project at most once. A project may be on a board when none of its repos names a GitHub repo, and nothing syncs from it. The board says why for each local repo.
+- A board shows every task of its projects whose GitHub repo the project still has, as a GitHub repo or as the origin of a local repo. When a local repo's origin changes, the tasks of the old GitHub repo leave the board and stay stored, so they return with their assignments when the origin names that repo again. Deleting a board deletes no task.
+- A project that has one GitHub repo twice, as a GitHub repo and as the origin of a local repo, has one task for each issue.
 - Nothing in Honeypot sets a task's status. A board works it out from the issue and the board's status labels: a closed issue is in `done` whatever its labels, and any other issue is in the furthest status that one of its labels names, or in `backlog` when none does.
 - A label names one status on a board, and a status can have several labels. Label names compare ignoring case, as on GitHub. Honeypot never creates or changes a label on GitHub.
 - Status labels belong to the board. Two boards can show one task in different columns, and saving a board's status labels moves its tasks at once, with no sync.
-- An issue sync starts only when someone asks for it. It reads the open issues of every GitHub repo of the board's projects, without pull requests, and it never writes to GitHub.
+- An issue sync starts only when someone asks for it. It reads the open issues of every GitHub repo of the board's projects, without pull requests, and it never writes to GitHub. A local repo counts as the GitHub repo that its origin names.
+- A sync that finds no GitHub repo to read fails with a conflict error and changes no task. A local repo whose folder cannot be read fails the sync with `folder_unreadable` and keeps the origin it had, so its tasks still sync.
 - An issue sync creates a task for an issue it has not seen. For a task it knows, it copies the title, body, labels, assignees, and state. It is the only thing that creates a task or changes those fields.
 - A task never leaves a board because of GitHub. A closed issue keeps its task. An issue that GitHub no longer shows keeps its task, with the labels it last had.
 - A sync with no change on GitHub changes no task, except that it clears `synced`.

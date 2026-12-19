@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { git } from "../../git.ts";
 import { ApiError } from "../../http.ts";
-import type { LocalRepoRef } from "./model.ts";
+import { type LocalOrigin, type LocalRepoRef, parseOrigin } from "./model.ts";
 
 export interface LocalRepos {
 	/**
@@ -15,10 +15,38 @@ export interface LocalRepos {
 	resolve(path: string): Promise<LocalRepoRef>;
 	/** How many changes `git status --porcelain` lists in the repo's folder, untracked files included. Only reads. */
 	uncommitted(repo: LocalRepoRef): Promise<number>;
+	/**
+	 * What the `origin` remote of the repo at `path` names. It reads Git's config and nothing else: it runs
+	 * no hook, contacts no remote, and never writes to the folder. Rejects with what to do when the folder
+	 * or its repo cannot be read.
+	 */
+	origin(path: string): Promise<LocalOrigin>;
 }
 
-export function createLocalRepos(): LocalRepos {
+export function createLocalRepos(deps: {
+	/** The GitHub host's clone root, as in `GitHubConfig`. */
+	readonly serverUrl: URL;
+}): LocalRepos {
+	const origin = async (path: string): Promise<LocalOrigin> => {
+		await stat(path).catch(() => {
+			throw new Error(
+				`Honeypot can't read the folder ${path}. Put it back or detach it from its project, then sync.`,
+			);
+		});
+		const remotes = await read(path, ["remote"]).catch((error: Error) => {
+			throw new Error(
+				`Honeypot can't read the Git repository at ${path} (${error.message}). Fix what git reports, then sync.`,
+			);
+		});
+		if (!remotes.split("\n").includes("origin")) return { kind: "none" };
+		return parseOrigin(
+			await read(path, ["remote", "get-url", "origin"]),
+			deps.serverUrl,
+		);
+	};
 	return {
+		origin,
+
 		async resolve(input) {
 			const path = resolve(
 				input === "~" || input.startsWith("~/")
@@ -69,6 +97,11 @@ export function createLocalRepos(): LocalRepos {
 				path: top,
 				name: basename(top) || top,
 				defaultBranch: branch,
+				// A remote that cannot be read does not refuse the folder. The next issue sync reads it again and says why.
+				...(await origin(top).then(
+					(named) => ({ origin: named }),
+					() => ({}),
+				)),
 			};
 		},
 

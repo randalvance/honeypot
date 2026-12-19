@@ -1,5 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+	copyFileSync,
+	mkdirSync,
+	readFileSync,
+	realpathSync,
+	writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import BetterSqlite3 from "better-sqlite3";
@@ -11,6 +17,7 @@ import { expect, onTestFinished, test, vi } from "vitest";
 import type { AppType } from "../src/app.ts";
 import type { StoredEvent } from "../src/events.ts";
 import { connectEvents, type StreamStatus } from "../src/events-wire.ts";
+import { git, initRepo } from "./git.ts";
 import { startGitHubStub } from "./github-stub.ts";
 import { headSeq, readEvents, startFresh, tempDbPath } from "./support.ts";
 
@@ -357,7 +364,16 @@ test("every row stored before boards existed is still there after the upgrade, a
 	});
 	const after = dump(upgraded);
 	// The start itself appends server.started.
-	expect({ ...after, events: after.events?.slice(0, 1) }).toEqual(before);
+	// A later migration adds `origin` to project repos, null for these rows.
+	expect({
+		...after,
+		project_repos: after.project_repos?.map((row) => {
+			const { origin, ...rest } = row as Record<string, unknown>;
+			expect(origin).toBeNull();
+			return rest;
+		}),
+		events: after.events?.slice(0, 1),
+	}).toEqual(before);
 	expect(upgraded.pragma("foreign_key_check"), "no dangling reference").toEqual(
 		[],
 	);
@@ -385,5 +401,100 @@ test("every row stored before boards existed is still there after the upgrade, a
 	const chat = await api.chats[":chatId"].$get({ param: { chatId } });
 	expect(await chat.json()).toMatchObject({
 		messages: [{ role: "user" }, { role: "assistant" }],
+	});
+});
+
+test("a board saved on a local project before origins were read keeps its rows after the upgrade, and its first sync reads the folder's origin", async () => {
+	const dbPath = tempDbPath();
+	const folder = join(dirname(dbPath), "finance-app");
+	await initRepo(folder, "main");
+	const path = realpathSync(folder);
+	const github = await startGitHubStub({
+		"acme/finance-app": {
+			defaultBranch: "main",
+			issues: [
+				{ number: 1, title: "One" },
+				{ number: 2, title: "Two" },
+			],
+		},
+	});
+	onTestFinished(() => github.close());
+	await git(
+		folder,
+		"remote",
+		"add",
+		"origin",
+		new URL("acme/finance-app.git", github.config.serverUrl).href,
+	);
+	const projectId = randomUUID();
+	const boardId = randomUUID();
+	const old = databaseAt(dbPath, "0009_boards");
+	old
+		.prepare("insert into projects (id, name) values (?, 'Finance')")
+		.run(projectId);
+	old
+		.prepare(
+			"insert into project_repos (project_id, kind, key, default_branch) values (?, 'local', ?, 'main')",
+		)
+		.run(projectId, path);
+	old
+		.prepare(
+			"insert into boards (id, name, status_labels, created_at) values (?, 'Finance', ?, '2026-12-19T10:00:00.000Z')",
+		)
+		.run(
+			boardId,
+			JSON.stringify({
+				backlog: [],
+				ready: [],
+				in_progress: [],
+				in_review: [],
+				done: [],
+			}),
+		);
+	old
+		.prepare("insert into board_projects (board_id, project_id) values (?, ?)")
+		.run(boardId, projectId);
+	const tables = ["projects", "project_repos", "boards", "board_projects"];
+	const dump = (db: BetterSqlite3.Database) =>
+		tables.map((table) =>
+			db.prepare(`select * from ${table} order by rowid`).all(),
+		);
+	const before = dump(old);
+	old.close();
+
+	const server = await startFresh(dbPath, { github: github.config });
+	const upgraded = new BetterSqlite3(dbPath, { readonly: true });
+	onTestFinished(() => {
+		upgraded.close();
+	});
+	expect(
+		dump(upgraded).map((rows) =>
+			rows.map((row) => {
+				const { origin, ...rest } = row as Record<string, unknown>;
+				expect(origin ?? null, "no origin is made up").toBeNull();
+				return rest;
+			}),
+		),
+	).toEqual(before);
+
+	const api = hc<AppType>(server.url.href).api;
+	const project = await api.projects[":projectId"].$get({
+		param: { projectId },
+	});
+	expect(await project.json()).toMatchObject({
+		project: { repos: [{ kind: "local", path }] },
+	});
+	const synced = await api.boards[":boardId"].sync.$post({
+		param: { boardId },
+	});
+	expect(await synced.json()).toMatchObject({
+		added: 2,
+		board: { sync: { kind: "idle" } },
+	});
+	const after = await api.projects[":projectId"].$get({ param: { projectId } });
+	expect(await after.json()).toMatchObject({
+		project: {
+			repos: [{ origin: { kind: "github", repo: "acme/finance-app" } }],
+		},
 	});
 });

@@ -91,7 +91,10 @@ export const TaskActivity = z.discriminatedUnion("kind", [
 ]);
 export type TaskActivity = z.infer<typeof TaskActivity>;
 
-/** Why one repo's issues did not sync. */
+/**
+ * Why one repo's issues did not sync. `folder_unreadable` names a local repo whose `origin` remote could
+ * not be read, so the sync used the GitHub repo that folder named before, when it had one.
+ */
 export const SyncFailure = z.object({
 	repo: RepoKey,
 	reason: z.enum([
@@ -99,6 +102,7 @@ export const SyncFailure = z.object({
 		"rate_limited",
 		"repo_unreadable",
 		"github_unavailable",
+		"folder_unreadable",
 	]),
 	message: z.string(),
 	retryAt: z.iso.datetime().optional(),

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, exists, inArray, sql } from "drizzle-orm";
 import type { Database, Reader, Tx } from "../../db.ts";
 import type { ServerEvent } from "../../events.ts";
 import { ApiError, notFound } from "../../http.ts";
@@ -12,7 +12,7 @@ import type {
 } from "../projects/github.ts";
 import {
 	type ProjectId,
-	type RepoKey,
+	RepoKey,
 	RepoName,
 	repoKey,
 } from "../projects/model.ts";
@@ -52,10 +52,11 @@ export interface Boards {
 	remove(id: BoardId): void;
 	/**
 	 * Copies the open issues of every GitHub repo of the board's projects into tasks, and never writes to GitHub.
+	 * A local repo counts as the GitHub repo its `origin` remote names, which the sync reads from the folder first.
 	 * Each issue becomes one task, with the issue's title, body, labels, assignees, and state. A task whose issue
 	 * GitHub no longer shows stays, with the fields it had. One repo that fails leaves its own tasks as they were
 	 * and does not stop the others, and the board then reads `failed`. A second call while one runs returns the first call's promise.
-	 * Throws `conflict` when no linked project has a GitHub repo.
+	 * Rejects with `conflict` when no linked project has a GitHub repo or a local repo whose origin is one.
 	 */
 	sync(id: BoardId): Promise<SyncResult>;
 	/** The task and what each sync did to it, oldest first. */
@@ -98,6 +99,8 @@ type TaskRow = typeof tasks.$inferSelect;
 type AgentName = { readonly name: string } | null;
 
 const rowid = sql`rowid`;
+/** The GitHub repo a project's repo gets its issues from: itself, or the one a local repo's origin names. Null when it has none. */
+const issuesFrom = sql`case when ${projectRepos.kind} = 'github' then ${projectRepos.key} else json_extract(${projectRepos.origin}, '$.repo') end`;
 
 export function createBoards(deps: {
 	readonly db: Database;
@@ -164,14 +167,18 @@ export function createBoards(deps: {
 		}
 	};
 
-	/** Each GitHub repo of the projects once, whatever the casing of its key. */
-	const githubRepos = (projectIds: readonly ProjectId[]): RepoKey[] => {
+	/** Each GitHub repo the projects get issues from once, whatever the casing of its key or the kind of repo that names it. */
+	const issueRepos = (projectIds: readonly ProjectId[]): RepoKey[] => {
 		const byLower = new Map<string, RepoKey>();
 		for (const id of projectIds) {
 			for (const repo of projects.get(id).repos) {
-				if (repo.kind !== "github") continue;
-				const key = repoKey(repo);
-				if (!byLower.has(key.toLowerCase()))
+				const key =
+					repo.kind === "github"
+						? repoKey(repo)
+						: repo.origin?.kind === "github"
+							? RepoKey.parse(repo.origin.repo)
+							: undefined;
+				if (key !== undefined && !byLower.has(key.toLowerCase()))
 					byLower.set(key.toLowerCase(), key);
 			}
 		}
@@ -224,12 +231,22 @@ export function createBoards(deps: {
 		try {
 			const board = getBoard(id);
 			db.commit(() => ({ value: undefined, events: changed(id) }));
-			const failures: SyncFailure[] = [];
+			const failures: SyncFailure[] = (
+				await projects.refreshOrigins(board.projectIds)
+			).map((folder) => ({ ...folder, reason: "folder_unreadable" }));
+			const repos = issueRepos(board.projectIds);
+			if (repos.length === 0 && failures.length === 0) {
+				throw new ApiError({
+					code: "conflict",
+					message:
+						"no project on this board has a GitHub repo, or a local repo whose origin remote is a GitHub repo, so there are no issues to sync",
+				});
+			}
 			let added = 0;
 			let updated = 0;
 			// An expired sign-in or a spent rate limit fails every later repo too, so the rest are not asked.
 			let blocked: IssueReadFailure | undefined;
-			for (const repo of githubRepos(board.projectIds)) {
+			for (const repo of repos) {
 				const outcome: RepoOutcome = blocked
 					? { ok: false, failure: blocked }
 					: await syncRepo(repo);
@@ -278,15 +295,23 @@ export function createBoards(deps: {
 			.select({ task: tasks, agent: { name: agents.name } })
 			.from(tasks)
 			.leftJoin(agents, eq(agents.id, tasks.agentId))
-			.innerJoin(
-				projectRepos,
+			.where(
 				and(
-					eq(projectRepos.projectId, tasks.projectId),
-					eq(projectRepos.kind, "github"),
-					sql`lower(${projectRepos.key}) = lower(${tasks.repoKey})`,
+					inArray(tasks.projectId, [...projectIds]),
+					// Not a join: a project may have one GitHub repo twice, as itself and as a local repo's origin.
+					exists(
+						db.read
+							.select({ projectId: projectRepos.projectId })
+							.from(projectRepos)
+							.where(
+								and(
+									eq(projectRepos.projectId, tasks.projectId),
+									sql`lower(${issuesFrom}) = lower(${tasks.repoKey})`,
+								),
+							),
+					),
 				),
 			)
-			.where(inArray(tasks.projectId, [...projectIds]))
 			.orderBy(
 				desc(tasks.updatedAt),
 				asc(sql`lower(${tasks.repoKey})`),
@@ -391,14 +416,7 @@ export function createBoards(deps: {
 			const running = boardSyncs.get(id);
 			if (running) return running;
 			if (closing !== undefined) throw new Error("the boards store is closed");
-			const board = getBoard(id);
-			if (githubRepos(board.projectIds).length === 0) {
-				throw new ApiError({
-					code: "conflict",
-					message:
-						"no project on this board has a GitHub repo, so there are no issues to sync",
-				});
-			}
+			requireBoard(db.read, id);
 			const started = Promise.resolve().then(() => drive(id));
 			boardSyncs.set(id, started);
 			return started;
@@ -586,14 +604,9 @@ function applyIssues(
 	};
 
 	const owners = tx
-		.select({ projectId: projectRepos.projectId })
+		.selectDistinct({ projectId: projectRepos.projectId })
 		.from(projectRepos)
-		.where(
-			and(
-				eq(projectRepos.kind, "github"),
-				sql`lower(${projectRepos.key}) = ${key.toLowerCase()}`,
-			),
-		)
+		.where(sql`lower(${issuesFrom}) = ${key.toLowerCase()}`)
 		.all();
 	for (const { projectId } of owners) {
 		const known = new Map(

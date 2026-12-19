@@ -29,7 +29,21 @@ export interface LocalRepoRef {
 	readonly name: string;
 	/** The branch checked out when the repo was added. */
 	readonly defaultBranch: string;
+	/** Set on a project's repo once the folder's `origin` remote was read. */
+	readonly origin?: LocalOrigin;
 }
+
+/**
+ * What a local repo's `origin` remote names, as last read. `github` is a repo on the GitHub host the
+ * server is set up for, and an issue sync reads its issues. `elsewhere` keeps the remote's host and
+ * nothing else of its URL, and has no host when the remote is a path.
+ */
+export const LocalOrigin = z.discriminatedUnion("kind", [
+	z.object({ kind: z.literal("github"), repo: z.string() }),
+	z.object({ kind: z.literal("none") }),
+	z.object({ kind: z.literal("elsewhere"), host: z.string().optional() }),
+]);
+export type LocalOrigin = z.infer<typeof LocalOrigin>;
 
 export type RepoRef = GitHubRepoRef | LocalRepoRef;
 
@@ -77,6 +91,46 @@ export function repoRef(
 				defaultBranch,
 			};
 	}
+}
+
+const scpRemote = /^(?:[^@/]+@)?([^:/]+):(?!\/\/)(.*)$/;
+
+/**
+ * Reads a Git remote URL against `server`, the GitHub host's clone root. It takes `https://host/owner/name`,
+ * `ssh://git@host/owner/name`, and `git@host:owner/name`, each with or without `.git`, and GitHub's
+ * `ssh.<host>` for SSH over port 443. The result never holds the URL's user name or password.
+ */
+export function parseOrigin(remote: string, server: URL): LocalOrigin {
+	const scp = remote.includes("://") ? null : scpRemote.exec(remote);
+	const url = scp ? null : URL.parse(remote);
+	if (!scp && !url) return { kind: "elsewhere" };
+	const host = (scp?.[1] ?? url?.hostname ?? "").toLowerCase();
+	const web = url?.protocol === "http:" || url?.protocol === "https:";
+	const sameHost =
+		server.protocol === "file:"
+			? url?.protocol === "file:" && host === ""
+			: web
+				? url.host === server.host
+				: url?.protocol !== "file:" &&
+					(host === server.hostname || host === `ssh.${server.hostname}`);
+	const elsewhere: LocalOrigin = {
+		kind: "elsewhere",
+		...(host === "" ? {} : { host }),
+	};
+	if (!sameHost) return elsewhere;
+	const root = server.pathname.replace(/\/$/, "");
+	const path = scp ? `/${scp[2]}` : (url?.pathname ?? "");
+	// A path under the host's root that is not owner/name is not a repo, so it names no host to move to.
+	if (!path.startsWith(`${root}/`)) return { kind: "elsewhere" };
+	const name = RepoName.safeParse(
+		path
+			.slice(root.length + 1)
+			.replace(/\/$/, "")
+			.replace(/\.git$/, ""),
+	);
+	return name.success
+		? { kind: "github", repo: name.data }
+		: { kind: "elsewhere" };
 }
 
 /** What a repo source names, read before it is added. `usedBy` lists the projects that already have the repo. */
