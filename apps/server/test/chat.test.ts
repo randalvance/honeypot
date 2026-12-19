@@ -6,6 +6,7 @@ import { expect, onTestFinished, test, vi } from "vitest";
 import type { AppType } from "../src/app.ts";
 import type { RuntimeConfig } from "../src/modules/runs/runtime.ts";
 import { stubChatGateFile } from "../src/modules/runs/stub.ts";
+import { initRepo } from "./git.ts";
 import { startGitHubStub } from "./github-stub.ts";
 import {
 	errorOf,
@@ -388,6 +389,86 @@ test(
 		});
 		const done = await settled(api, chat.id);
 		expect(done.chat.status).toBe("idle");
+	},
+	timeout,
+);
+
+test(
+	"a chat on a local repo is given that folder to read, and git in a chat's working folder finds no repo above it",
+	async () => {
+		const dbPath = tempDbPath();
+		const checkout = join(dirname(dbPath), "honeypot-checkout");
+		await initRepo(checkout, "main");
+		const folder = join(dirname(dbPath), "billing");
+		await initRepo(folder, "trunk");
+		const server = await startFresh(dbPath, {
+			workspaceDir: join(checkout, ".data", "workspace"),
+		});
+		const api = hc<AppType>(server.url.href).api;
+
+		const projectRes = await api.projects.$post({
+			json: { name: "Billing", repos: [folder] },
+		});
+		if (projectRes.status !== 201) throw new Error("expected 201");
+		const { project } = await projectRes.json();
+		const [repo] = project.repos;
+		if (repo.kind !== "local") throw new Error("expected a local repo");
+
+		const workspaceOf = async (json: {
+			projectId?: string;
+			repo?: string;
+			message: string;
+		}) => {
+			const created = await api.chats.$post({ json });
+			if (created.status !== 201) throw new Error("expected 201");
+			const { chat } = await created.json();
+			const { parts } = (await settled(api, chat.id)).messages[1] ?? {
+				parts: [],
+			};
+			return {
+				call: parts.find((part) => part.kind === "tool_call"),
+				result: parts.find((part) => part.kind === "tool_result"),
+			};
+		};
+
+		const onRepo = await workspaceOf({
+			projectId: project.id,
+			repo: repo.path,
+			message: "What's in this repo?",
+		});
+		expect(onRepo.call).toMatchObject({ input: { repoPath: repo.path } });
+		expect(onRepo.result).toMatchObject({
+			output: expect.stringMatching(/outside any Git repo$/),
+		});
+
+		const odd = join(dirname(dbPath), "bill(ing)*");
+		await initRepo(odd, "main");
+		const oddRes = await api.projects.$post({
+			json: { name: "Odd", repos: [odd] },
+		});
+		if (oddRes.status !== 201) throw new Error("expected 201");
+		const oddProject = (await oddRes.json()).project;
+		const [oddRepo] = oddProject.repos;
+		if (oddRepo.kind !== "local") throw new Error("expected a local repo");
+		expect(
+			(
+				await workspaceOf({
+					projectId: oddProject.id,
+					repo: oddRepo.path,
+					message: "hello",
+				})
+			).call,
+			"a path that a permission rule would read as a pattern is not handed over",
+		).not.toMatchObject({ input: { repoPath: expect.anything() } });
+
+		const onNothing = await workspaceOf({ message: "hello" });
+		expect(
+			onNothing.call,
+			"a chat with no repo is given no folder",
+		).not.toMatchObject({ input: { repoPath: expect.anything() } });
+		expect(onNothing.result).toMatchObject({
+			output: expect.stringMatching(/outside any Git repo$/),
+		});
 	},
 	timeout,
 );

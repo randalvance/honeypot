@@ -130,7 +130,11 @@ export function createChats(deps: {
 			const repoSummary =
 				chat.repo.kind === "github"
 					? `${chat.repo.owner}/${chat.repo.name} (default branch ${chat.repo.defaultBranch})`
-					: `${chat.repo.path} (default branch ${chat.repo.defaultBranch}, read-only reference — do not modify files there)`;
+					: `${chat.repo.path} (default branch ${chat.repo.defaultBranch}). You may read this folder and you may not change it. Your working directory is a separate empty folder, so name files here by absolute path. ${
+							readablePath(chat.repo) === undefined
+								? "Read it with the Read, Glob, and Grep tools. Bash and git cannot reach it."
+								: `Run git as \`git -C "${chat.repo.path}"\` with \`status\`, \`diff\`, or \`log\`. No other git command is allowed, and neither is \`cd\` into the folder before git.`
+						}`;
 			sections.push(`# Repo\n\n${repoSummary}`);
 		}
 		if (memory.length > 0) {
@@ -157,6 +161,7 @@ export function createChats(deps: {
 		const cwd = join(chatDir, "cwd");
 		const scratch = join(chatDir, "scratch");
 		const context = buildTurnContext(chat);
+		const repoPath = chat.repo && readablePath(chat.repo);
 
 		const failTurn = (message: string, sessionId?: string) => {
 			if (signal.aborted) return;
@@ -201,6 +206,12 @@ export function createChats(deps: {
 				chatId: chat.id,
 				cwd,
 				scratch,
+				...(repoPath === undefined ? {} : { repoPath }),
+				gitEnv: {
+					GIT_CEILING_DIRECTORIES: chatDir,
+					// `git status` otherwise rewrites the index of the folder it reads.
+					GIT_OPTIONAL_LOCKS: "0",
+				},
 				...(resumeSessionId === undefined ? {} : { resumeSessionId }),
 				systemPrompt: context.systemPrompt,
 				skills: context.skills,
@@ -532,6 +543,16 @@ export function createChats(deps: {
 			return closing;
 		},
 	};
+}
+
+/**
+ * The folder a chat may read with Bash and git, or undefined for a GitHub repo and for a path with a character
+ * that a permission rule or a double-quoted shell word would not take literally. Such a chat gets no rule at all.
+ */
+function readablePath(repo: RepoRef): string | undefined {
+	return repo.kind === "local" && /^[\w /.@+=,:~%-]+$/.test(repo.path)
+		? repo.path
+		: undefined;
 }
 
 function requireChat(read: Reader, id: ChatId) {

@@ -1,6 +1,7 @@
 import { access, appendFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { git } from "../../git.ts";
 import type { ChatId } from "../chat/model.ts";
 import type { RunId } from "./model.ts";
 import type { ChatTurnEnd, RuntimeAdapter, SessionEnd } from "./runtime.ts";
@@ -13,7 +14,7 @@ export function stubChatGateFile(gateDir: string, chatId: ChatId): string {
 	return join(gateDir, `chat-${chatId}.held`);
 }
 
-/** Appends the brief to `README.md` and never runs git. A brief `fail: <message>` ends the session failed after its edit. */
+/** A run appends the brief to `README.md` and never runs git. A chat turn reports its folders and the Git repo that git finds from its working directory. A brief `fail: <message>` ends the session failed after its edit. */
 export function createStubRuntime(config: {
 	readonly gateDir?: string;
 }): RuntimeAdapter {
@@ -69,12 +70,20 @@ export function createStubRuntime(config: {
 					kind: "tool_call",
 					callId,
 					name: "Read",
-					input: { cwd: turn.cwd },
+					input: {
+						cwd: turn.cwd,
+						...(turn.repoPath === undefined ? {} : { repoPath: turn.repoPath }),
+					},
 				});
+				const enclosingRepo = await git(
+					turn.cwd,
+					["rev-parse", "--show-toplevel"],
+					{ env: turn.gitEnv, signal },
+				).catch(() => undefined);
 				turn.onPart?.({
 					kind: "tool_result",
 					callId,
-					output: `Workspace ready at ${turn.cwd}`,
+					output: `Workspace ready at ${turn.cwd}, ${enclosingRepo === undefined ? "outside any Git repo" : `inside the Git repo ${enclosingRepo}`}`,
 					isError: false,
 				});
 				if (config.gateDir !== undefined) {
