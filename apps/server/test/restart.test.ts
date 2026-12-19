@@ -11,6 +11,7 @@ import { expect, onTestFinished, test, vi } from "vitest";
 import type { AppType } from "../src/app.ts";
 import type { StoredEvent } from "../src/events.ts";
 import { connectEvents, type StreamStatus } from "../src/events-wire.ts";
+import { startGitHubStub } from "./github-stub.ts";
 import { headSeq, readEvents, startFresh, tempDbPath } from "./support.ts";
 
 test("a row written before a restart reads back unchanged after it", async () => {
@@ -256,4 +257,133 @@ test("minions, their memory, runs, chats, and events stored before the rename re
 		json: { name: "Conventions", body: "Spaces." },
 	});
 	expect(note.status, "a migrated note name is still taken").toBe(409);
+});
+
+test("every row stored before boards existed is still there after the upgrade, and a board works on an old project", async () => {
+	const dbPath = tempDbPath();
+	const projectId = randomUUID();
+	const agentId = randomUUID();
+	const runId = randomUUID();
+	const chatId = randomUUID();
+	const at = "2026-12-18T10:00:00.000Z";
+	const old = databaseAt(dbPath, "0008_rename_minion_to_agent");
+	old
+		.prepare("insert into projects (id, name) values (?, 'Checkout')")
+		.run(projectId);
+	old
+		.prepare(
+			"insert into project_repos (project_id, kind, key, default_branch) values (?, 'github', 'acme/api', 'main')",
+		)
+		.run(projectId);
+	old
+		.prepare(
+			"insert into context_entries (id, project_id, title, body) values (?, ?, 'Conventions', 'Tabs.')",
+		)
+		.run(randomUUID(), projectId);
+	old
+		.prepare("insert into agents (id, name, profile) values (?, 'Scout', ?)")
+		.run(
+			agentId,
+			JSON.stringify({ systemPrompt: "", skills: [], mcpServers: {} }),
+		);
+	old
+		.prepare(
+			"insert into memory_notes (id, agent_id, name, body, updated_at) values (?, ?, 'notes', 'Body.', ?)",
+		)
+		.run(randomUUID(), agentId, at);
+	old
+		.prepare(
+			`insert into runs (id, project_id, repo_kind, repo_key, repo_default_branch, agent_id, agent_name, brief, state, head, started_at, ended_at)
+			values (?, ?, 'github', 'acme/api', 'main', ?, 'Scout', 'add a line', 'succeeded', 'f00d', ?, ?)`,
+		)
+		.run(runId, projectId, agentId, at, at);
+	const part = JSON.stringify({ kind: "text", text: "done" });
+	old
+		.prepare("insert into run_parts (run_id, part, at) values (?, ?, ?)")
+		.run(runId, part, at);
+	old
+		.prepare(
+			`insert into chats (id, title, agent_kind, agent_id, agent_name, project_id, status, created_at, updated_at)
+			values (?, 'Scout chat', 'agent', ?, 'Scout', ?, 'idle', ?, ?)`,
+		)
+		.run(chatId, agentId, projectId, at, at);
+	const message = old.prepare(
+		"insert into chat_messages (id, chat_id, role, parts, status, created_at) values (?, ?, ?, ?, 'done', ?)",
+	);
+	message.run(randomUUID(), chatId, "user", `[${part}]`, at);
+	message.run(randomUUID(), chatId, "assistant", `[${part}]`, at);
+	old
+		.prepare(
+			"insert into events (type, at, data) values ('project.changed', ?, ?)",
+		)
+		.run(at, JSON.stringify({ projectId }));
+	const tables = [
+		"projects",
+		"project_repos",
+		"context_entries",
+		"agents",
+		"memory_notes",
+		"runs",
+		"run_parts",
+		"chats",
+		"chat_messages",
+		"events",
+	];
+	const dump = (db: BetterSqlite3.Database) =>
+		Object.fromEntries(
+			tables.map((table) => [
+				table,
+				db.prepare(`select * from ${table} order by rowid`).all(),
+			]),
+		);
+	const before = dump(old);
+	expect(
+		Object.values(before).every((rows) => rows.length > 0),
+		"every table from before the upgrade holds a row",
+	).toBe(true);
+	old.close();
+
+	const github = await startGitHubStub({
+		"acme/api": {
+			defaultBranch: "main",
+			issues: [{ number: 1, title: "One" }],
+		},
+	});
+	onTestFinished(() => github.close());
+	const server = await startFresh(dbPath, { github: github.config });
+	const upgraded = new BetterSqlite3(dbPath, { readonly: true });
+	onTestFinished(() => {
+		upgraded.close();
+	});
+	const after = dump(upgraded);
+	// The start itself appends server.started.
+	expect({ ...after, events: after.events?.slice(0, 1) }).toEqual(before);
+	expect(upgraded.pragma("foreign_key_check"), "no dangling reference").toEqual(
+		[],
+	);
+
+	const api = hc<AppType>(server.url.href).api;
+	const created = await api.boards.$post({
+		json: {
+			name: "Launch",
+			projectIds: [projectId],
+			statusLabels: {
+				backlog: [],
+				ready: [],
+				in_progress: [],
+				in_review: [],
+				done: [],
+			},
+		},
+	});
+	if (created.status !== 201) throw new Error(`answered ${created.status}`);
+	const { board } = await created.json();
+	const synced = await api.boards[":boardId"].sync.$post({
+		param: { boardId: board.id },
+	});
+	expect(await synced.json()).toMatchObject({ added: 1 });
+	const chat = await api.chats[":chatId"].$get({ param: { chatId } });
+	expect(await chat.json()).toMatchObject({
+		messages: [{ role: "user" }, { role: "assistant" }],
+	});
 });
