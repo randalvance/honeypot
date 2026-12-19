@@ -640,6 +640,67 @@ test(
 );
 
 test(
+	"deleting an agent cancels its waiting run and withdraws the request",
+	async () => {
+		const { api } = await serve();
+		const { run, agent } = await startRun(api, "add a line");
+		const request = await asked(api, { runId: run.id });
+		await runIs(api, run.id, "waiting");
+
+		const deleted = await api.agents[":agentId"].$delete({
+			param: { agentId: agent.id },
+		});
+		expect(deleted.status).toBe(204);
+		expect((await readRun(api, run.id)).state).toMatchObject({
+			kind: "failed",
+			reason: "cancelled",
+			message: expect.stringContaining("the agent was deleted"),
+		});
+		expect((await readRequest(api, request.id)).state.kind).toBe("withdrawn");
+		expect(await waitingOf(api, { runId: run.id })).toEqual([]);
+	},
+	timeout,
+);
+
+test(
+	"a working run whose agent was deleted ends instead of asking",
+	async () => {
+		const served = await serve({ gated: true });
+		const { api } = served;
+		const { run, agent } = await startRun(
+			api,
+			"add a line\nbash hold gate\nedit notes.md more",
+		);
+		const first = await asked(api, { runId: run.id });
+		await runIs(api, run.id, "waiting");
+		expect((await setLevel(api, agent.id, "command", "allow")).status).toBe(
+			200,
+		);
+		expect((await answer(api, first.id, { decision: "allow" })).status).toBe(
+			200,
+		);
+		const gate = `${run.id}-gate.held`;
+		await vi.waitFor(
+			() => expect(existsSync(join(served.gateDir, gate))).toBe(true),
+			wait,
+		);
+		const deleted = await api.agents[":agentId"].$delete({
+			param: { agentId: agent.id },
+		});
+		expect(deleted.status).toBe(204);
+		expect((await readRun(api, run.id)).state.kind).toBe("running");
+		await release(served.gateDir, gate);
+
+		expect((await runIs(api, run.id, "failed")).state).toMatchObject({
+			reason: "cancelled",
+			message: expect.stringContaining("the agent was deleted"),
+		});
+		expect(await waitingOf(api, { runId: run.id })).toEqual([]);
+	},
+	timeout,
+);
+
+test(
 	"a chat that waits when the server stops still asks after the restart, and the answer carries the work on",
 	async () => {
 		const dbPath = tempDbPath();

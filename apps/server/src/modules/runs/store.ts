@@ -3,6 +3,7 @@ import { and, asc, desc, eq, isNotNull, sql } from "drizzle-orm";
 import type { Database, Reader } from "../../db.ts";
 import type { ServerEvent } from "../../events.ts";
 import { ApiError, notFound } from "../../http.ts";
+import type { AgentId } from "../agents/model.ts";
 import type { Agents } from "../agents/store.ts";
 import type { Boards } from "../boards/store.ts";
 import { boardTools } from "../boards/tools.ts";
@@ -44,6 +45,8 @@ export interface Runs {
 	parts(id: RunId): StoredTranscriptPart[];
 	/** Cancels a running or waiting run with reason `cancelled`, which withdraws its request. Throws `not_found` for a missing run or `conflict` if already ended. */
 	cancel(id: RunId): Run;
+	/** Cancels the agent's waiting runs, because a run cannot carry on without its agent. A run that is working goes on. */
+	agentDeleted(id: AgentId): void;
 	/** Carries a waiting run on once its request has an answer. Does nothing for any other run. Idempotent. */
 	carryOn(id: RunId): void;
 	/**
@@ -63,6 +66,9 @@ export interface Runs {
 type Ended = Exclude<RunState, { kind: "running" | "waiting" }>;
 
 const rowid = sql`rowid`;
+
+const agentGone =
+	"the agent was deleted while the run waited for permission, so the run cannot carry on";
 
 export function createRuns(deps: {
 	readonly db: Database;
@@ -205,6 +211,10 @@ export function createRuns(deps: {
 		);
 		if (signal.aborted) return undefined;
 		if (end.kind === "waiting") {
+			if (!agents.listAgents().some((agent) => agent.id === run.agent.id)) {
+				permissions.endTurn(scope.owner);
+				return failed("cancelled", agentGone);
+			}
 			// The request first: a stop between the two writes leaves a working run with a waiting request, which `recover` reads as waiting.
 			permissions.ask(scope, end.call);
 			db.commit((tx) => {
@@ -229,6 +239,26 @@ export function createRuns(deps: {
 			// Sealing is not abortable, so a throw here is a real failure even mid-shutdown.
 			return failed("workspace_failed", describe(error));
 		}
+	};
+
+	const stop = (id: RunId, message: string, withdrawn: string): boolean => {
+		live.get(id)?.controller.abort();
+		permissions.withdraw(ownerOf(id), withdrawn);
+		return db.commit((tx) => {
+			const { changes } = tx
+				.update(runs)
+				.set(
+					endColumns({
+						kind: "failed",
+						reason: "cancelled",
+						message,
+						at: new Date().toISOString(),
+					}),
+				)
+				.where(and(eq(runs.id, id), eq(runs.state, "running")))
+				.run();
+			return { value: changes > 0, events: changes > 0 ? changed(id) : [] };
+		});
 	};
 
 	const launch = (run: Run, resume?: Resume) => {
@@ -337,36 +367,33 @@ export function createRuns(deps: {
 
 		cancel(id) {
 			const row = requireRun(db.read, id);
-			if (row.state !== "running") {
-				throw new ApiError({
-					code: "conflict",
-					message: "run has already ended",
-				});
-			}
-			live.get(id)?.controller.abort();
-			permissions.withdraw(ownerOf(id), "The run was cancelled.");
-			const updated = db.commit((tx) => {
-				const { changes } = tx
-					.update(runs)
-					.set(
-						endColumns({
-							kind: "failed",
-							reason: "cancelled",
-							message: "cancelled by user",
-							at: new Date().toISOString(),
-						}),
-					)
-					.where(and(eq(runs.id, id), eq(runs.state, "running")))
-					.run();
-				return { value: changes, events: changes > 0 ? changed(id) : [] };
-			});
-			if (updated === 0) {
+			if (
+				row.state !== "running" ||
+				!stop(id, "cancelled by user", "The run was cancelled.")
+			) {
 				throw new ApiError({
 					code: "conflict",
 					message: "run has already ended",
 				});
 			}
 			return get(id);
+		},
+
+		agentDeleted(agentId) {
+			const waiting = db.read
+				.select({ id: runs.id })
+				.from(runs)
+				.where(
+					and(
+						eq(runs.agentId, agentId),
+						eq(runs.state, "running"),
+						isNotNull(runs.waitingSince),
+					),
+				)
+				.all();
+			for (const { id } of waiting) {
+				stop(id, agentGone, "The agent was deleted.");
+			}
 		},
 
 		carryOn(id) {

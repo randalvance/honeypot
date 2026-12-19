@@ -28,7 +28,7 @@ Every tool call of every run and chat turn passes one check before it runs. The 
 | Answering | Allow once, Always allow with a rule, Deny, Deny with a note, or Stop task. The first answer wins, decided in one database write, and a later answer is a `conflict`. Honeypot then resumes the session with no new prompt. Claude Code makes the same call again with the same id, the hook finds the answer, and the call runs or returns the denial and the note as its result. |
 | A one-time approval | It belongs to one stored call. It is spent when the call starts, and it is void when the turn ends without the call. |
 | Rules and waiting requests | A new rule answers the same subject's waiting requests that it covers. A level moved to Deny denies the ones it covers. A level moved to Allow leaves them waiting. The history marks all of these. |
-| Stopping | Stopping a chat, deleting it, or cancelling a run withdraws its request. |
+| Stopping | Stopping a chat, deleting it, or cancelling a run withdraws its request. Deleting an agent cancels its waiting runs, which withdraws their requests. |
 | Subagents | A subagent's call that would ask is denied with a message to hand the call back to the main agent. A deferred call inside a subagent ends the subagent silently, so it cannot ask. |
 | Risky actions | An action whose text says it is hard to undo, such as `rm`, a forced git command, or a tool named `delete`, offers no Always allow and no keyboard shortcut. The guess only takes shortcuts away and never allows anything. |
 | History | Every checked action is one `PermissionDecision`: what it was, the outcome, and who or what decided. |
