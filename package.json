@@ -16,7 +16,8 @@
 		"typecheck": "tsc && nx run-many -t typecheck",
 		"test": "nx run @primepaw/ui:test && nx run-many -t test --exclude=@primepaw/ui",
 		"db:check": "nx run @honeypot/server:db:check",
-		"smoke": "playwright test"
+		"smoke": "playwright test",
+		"probe:agent-access": "node apps/server/scripts/agent-access-probe.ts"
 	},
 	"devDependencies": {
 		"@biomejs/biome": "2.6.4",

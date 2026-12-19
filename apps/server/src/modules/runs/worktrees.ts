@@ -1,16 +1,19 @@
 import { createHash } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import { devNull } from "node:os";
-import { dirname, join, resolve } from "node:path";
-import { git, gitConfig } from "../../git.ts";
+import { basename, dirname, join, resolve } from "node:path";
+import { agentGitEnv, git, gitConfig } from "../../git.ts";
 import type { AgentSummary } from "../agents/model.ts";
 import { type RepoRef, repoKey } from "../projects/model.ts";
+import type { FolderAccess } from "./access.ts";
 import { type RunId, runBranch } from "./model.ts";
 
 export interface Worktree {
 	readonly path: string;
 	readonly branch: string;
 	readonly scratch: string;
+	/** The worktree, plus the parts of Honeypot's clone that git writes for a commit on the run's branch. */
+	readonly access: FolderAccess;
 	/**
 	 * The agent as author and committer, with the email `<agentId>@agents.honeypot.invalid`,
 	 * and `commit.gpgsign=false`. Git prefers these variables over the developer's own git identity.
@@ -99,6 +102,7 @@ export function createWorktrees(deps: {
 			const scratch = join(dir, "scratch", `run-${runId}`);
 			const { bare, url } = origin(repo);
 			const base = `refs/remotes/origin/${repo.defaultBranch}`;
+			const branchLogs = join(bare, "logs", "refs", "heads", dirname(branch));
 			try {
 				await oneAtATime(bare, async () => {
 					await mkdir(dirname(bare), { recursive: true });
@@ -142,47 +146,74 @@ export function createWorktrees(deps: {
 					);
 				});
 				await mkdir(scratch, { recursive: true });
+				// Git creates this folder on the branch's first commit. The sandbox opens only folders that exist.
+				await mkdir(branchLogs, { recursive: true });
 			} catch (error) {
 				throw new Error(
 					`could not open a worktree of ${repoKey(repo)}: ${error instanceof Error ? error.message : String(error)}`,
 				);
 			}
-			const env = identity(agent);
+			const env = { ...identity(agent), ...agentGitEnv(commitConfig) };
+			const adminDir = join(bare, "worktrees", basename(path));
+			// The agent can write every file in the worktree, its `.git` link included. Naming the repo here keeps
+			// Honeypot's own git on Honeypot's clone and its config, whatever that link says.
+			const sealed = {
+				...identity(agent),
+				...gitConfig(commitConfig),
+				GIT_DIR: adminDir,
+				GIT_COMMON_DIR: bare,
+				GIT_WORK_TREE: path,
+			};
 			return {
 				path,
 				branch,
 				scratch,
+				access: {
+					write: [path],
+					read: [],
+					commands: {
+						read: [bare],
+						write: [
+							adminDir,
+							join(bare, "objects"),
+							join(bare, "refs", "heads", dirname(branch)),
+							branchLogs,
+						],
+					},
+				},
 				env,
 				async commitAll(message) {
-					const head = await git(path, [
-						"rev-parse",
-						"--symbolic-full-name",
-						"HEAD",
-					]);
+					const head = await git(
+						path,
+						["rev-parse", "--symbolic-full-name", "HEAD"],
+						{ env: sealed },
+					);
 					if (head !== `refs/heads/${branch}`) {
 						throw new Error(`the worktree is on ${head}, not ${branch}`);
 					}
 					// Stage first: an edit the agent staged and then reverted in the tree
 					// still shows in status, and committing it would fail as empty.
-					await git(path, ["add", "--all"], { env });
-					const status = await git(path, [
-						"status",
-						"--porcelain",
-						"--untracked-files=all",
-					]);
+					await git(path, ["add", "--all"], { env: sealed });
+					const status = await git(
+						path,
+						["status", "--porcelain", "--untracked-files=all"],
+						{ env: sealed },
+					);
 					if (status !== "") {
 						await git(
 							path,
 							["commit", "--quiet", "--no-verify", "--message", message],
-							{ env },
+							{ env: sealed },
 						);
 					}
-					return git(path, ["rev-parse", "HEAD"]);
+					return git(path, ["rev-parse", "HEAD"], { env: sealed });
 				},
 			};
 		},
 	};
 }
+
+const commitConfig = { "commit.gpgsign": "false", "core.hooksPath": devNull };
 
 function identity(agent: AgentSummary): Record<string, string> {
 	const email = `${agent.id}@agents.honeypot.invalid`;
@@ -191,6 +222,5 @@ function identity(agent: AgentSummary): Record<string, string> {
 		GIT_AUTHOR_EMAIL: email,
 		GIT_COMMITTER_NAME: agent.name,
 		GIT_COMMITTER_EMAIL: email,
-		...gitConfig({ "commit.gpgsign": "false", "core.hooksPath": devNull }),
 	};
 }

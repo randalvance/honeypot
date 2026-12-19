@@ -1,4 +1,5 @@
 import { cp, mkdir, rm, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import {
 	createSdkMcpServer,
@@ -9,6 +10,7 @@ import {
 	tool,
 } from "@anthropic-ai/claude-agent-sdk";
 import type { McpServerConfig, SkillRef } from "../agents/model.ts";
+import { checkFileTool, describeAccess, type FolderAccess } from "./access.ts";
 import type { TranscriptPart } from "./model.ts";
 import {
 	type AgentToolSet,
@@ -22,12 +24,8 @@ import {
 
 const pluginName = "honeypot";
 
+// No rule names a file tool. `acceptEdits` approves them in the session's working folders, and nothing approves them elsewhere.
 const allowedTools = [
-	"Read",
-	"Glob",
-	"Grep",
-	"Edit",
-	"Write",
 	"Bash(git status *)",
 	"Bash(git diff *)",
 	"Bash(git log *)",
@@ -112,10 +110,13 @@ function extractSdkSessionId(message: SDKMessage): string | undefined {
 	return undefined;
 }
 
-export function createClaudeRuntime(deps: {
+interface Deps {
 	readonly skillsDir: string;
+	readonly hiddenDirs: readonly string[];
 	readonly executablePath?: string;
-}): RuntimeAdapter {
+}
+
+export function createClaudeRuntime(deps: Deps): RuntimeAdapter {
 	return {
 		async run(session, signal) {
 			const abortController = new AbortController();
@@ -212,18 +213,25 @@ function runOptions(
 	session: Session,
 	plugin: string | undefined,
 	abortController: AbortController,
-	deps: { readonly executablePath?: string },
+	deps: Deps,
 ): Options {
 	const { profile } = session.agent;
+	const access = withClaudeFolders(
+		session.access,
+		session.cwd,
+		session.scratch,
+		plugin,
+	);
 	return {
 		cwd: session.cwd,
+		...confine(access, session.cwd, deps.hiddenDirs, session.gitEnv),
 		...(deps.executablePath === undefined
 			? {}
 			: { pathToClaudeCodeExecutable: deps.executablePath }),
 		systemPrompt: {
 			type: "preset",
 			preset: "claude_code",
-			append: briefing(session),
+			append: `${briefing(session)}\n\n# Folder limits\n\n${describeAccess(access)}`,
 		},
 		settingSources: [],
 		strictMcpConfig: true,
@@ -248,11 +256,14 @@ function chatOptions(
 	turn: ChatTurn,
 	plugin: string | undefined,
 	abortController: AbortController,
-	deps: { readonly executablePath?: string },
+	deps: Deps,
 ): Options {
 	const { repoPath } = turn;
+	const access = withClaudeFolders(turn.access, turn.cwd, turn.scratch, plugin);
+	const limits = `# Folder limits\n\n${describeAccess(access)}`;
 	return {
 		cwd: turn.cwd,
+		...confine(access, turn.cwd, deps.hiddenDirs, turn.gitEnv),
 		...(repoPath === undefined ? {} : { additionalDirectories: [repoPath] }),
 		...(turn.resumeSessionId === undefined
 			? {}
@@ -260,13 +271,11 @@ function chatOptions(
 		...(deps.executablePath === undefined
 			? {}
 			: { pathToClaudeCodeExecutable: deps.executablePath }),
-		systemPrompt: turn.systemPrompt
-			? {
-					type: "preset",
-					preset: "claude_code",
-					append: turn.systemPrompt,
-				}
-			: { type: "preset", preset: "claude_code" },
+		systemPrompt: {
+			type: "preset",
+			preset: "claude_code",
+			append: turn.systemPrompt ? `${turn.systemPrompt}\n\n${limits}` : limits,
+		},
 		settingSources: [],
 		strictMcpConfig: true,
 		mcpServers: withTools(turn.mcpServers, turn.tools),
@@ -293,7 +302,8 @@ function chatOptions(
 		],
 		disallowedTools: [
 			...disallowedTools,
-			// An added directory lets `acceptEdits` approve `rm`, `mv`, and `sed` there. This rule denies those and the edit tools.
+			// An added directory lets `acceptEdits` approve `rm`, `mv`, and `sed` there. This rule denies those and the edit tools,
+			// and the sandbox takes it as a folder no command writes.
 			...(repoPath === undefined ? [] : [`Edit(/${repoPath}/**)`]),
 		],
 		maxTurns: 100,
@@ -327,18 +337,120 @@ function withTools(
 	};
 }
 
+/**
+ * Adds the two folders Claude Code itself fills for the agent to read: its skills, and the tool results too long
+ * for the conversation, which Claude Code saves under its config folder and tells the agent to read back.
+ */
+function withClaudeFolders(
+	access: FolderAccess,
+	cwd: string,
+	scratch: string,
+	plugin: string | undefined,
+): FolderAccess {
+	// Claude Code names a session folder after the working folder, with `-` for every other character.
+	const sessions = join(
+		configDir(scratch) ?? join(homedir(), ".claude"),
+		"projects",
+		cwd.replace(/[^a-zA-Z0-9]/g, "-"),
+	);
+	return {
+		...access,
+		read: [...access.read, ...(plugin === undefined ? [] : [plugin]), sessions],
+	};
+}
+
+/** The agent's own config folder, or undefined when it keeps the one that holds the developer's login. */
+function configDir(scratch: string): string | undefined {
+	// Claude Code keeps its login under its config folder's name, so a folder of the agent's own has no login.
+	return hasClaudeCredential(process.env)
+		? join(scratch, "claude")
+		: process.env.CLAUDE_CONFIG_DIR;
+}
+
+/** A sandbox path list reads `*`, `?`, and brackets as wildcards, so only a path without them goes in one. */
+const literal = (paths: readonly string[]) =>
+	paths.filter((path) => /^[\w /.@+=,:~%-]+$/.test(path));
+
+/** The variables a command needs to find programs and print text. Every other variable the server inherited stays with Claude Code, except the git variables Honeypot sets for the agent. */
+const commandEnv =
+	/^(PATH|HOME|USER|LOGNAME|SHELL|LANG|LC_[A-Z_]+|TERM|TZ|TMPDIR)$/;
+
+/**
+ * Two layers hold an agent to its folders. The operating system sandbox holds every command and its child processes,
+ * and Claude Code refuses to start a session whose sandbox cannot start. The sandbox does not cover the file tools,
+ * which Claude Code runs itself, so the hook checks each of their calls.
+ */
+function confine(
+	access: FolderAccess,
+	cwd: string,
+	hiddenDirs: readonly string[],
+	gitEnv: Readonly<Record<string, string>>,
+): Pick<Options, "sandbox" | "hooks"> {
+	return {
+		sandbox: {
+			enabled: true,
+			failIfUnavailable: true,
+			// A sandboxed command still needs an allow rule.
+			autoAllowBashIfSandboxed: false,
+			allowUnsandboxedCommands: false,
+			filesystem: {
+				denyRead: [homedir(), ...hiddenDirs],
+				allowRead: literal([
+					...access.write,
+					...access.read,
+					...access.commands.read,
+					...access.commands.write,
+				]),
+				allowWrite: literal([...access.write, ...access.commands.write]),
+				denyWrite: literal(access.read),
+			},
+			credentials: {
+				envVars: Object.keys(process.env)
+					.filter((name) => !commandEnv.test(name) && !(name in gitEnv))
+					.map((name) => ({ name, mode: "deny" as const })),
+			},
+		},
+		hooks: {
+			PreToolUse: [
+				{
+					onFailure: "block",
+					hooks: [
+						async (input) => {
+							if (input.hook_event_name !== "PreToolUse") return {};
+							const verdict = checkFileTool(
+								access,
+								cwd,
+								input.tool_name,
+								input.tool_input,
+							);
+							if (verdict.kind === "pass") return {};
+							return {
+								hookSpecificOutput: {
+									hookEventName: "PreToolUse",
+									permissionDecision: verdict.kind,
+									...(verdict.kind === "deny"
+										? { permissionDecisionReason: verdict.reason }
+										: {}),
+								},
+							};
+						},
+					],
+				},
+			],
+		},
+	};
+}
+
 function agentEnv(
 	scratch: string,
 	extra?: Readonly<Record<string, string>>,
 ): Record<string, string | undefined> {
 	const { GITHUB_TOKEN: _github, GH_TOKEN: _gh, ...inherited } = process.env;
+	const config = configDir(scratch);
 	return {
 		...inherited,
 		...extra,
-		// Claude Code keeps its login under its config folder's name, so a folder of the agent's own has no login.
-		...(hasClaudeCredential(inherited)
-			? { CLAUDE_CONFIG_DIR: join(scratch, "claude") }
-			: {}),
+		...(config === undefined ? {} : { CLAUDE_CONFIG_DIR: config }),
 		CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
 	};
 }
@@ -400,7 +512,13 @@ function toEnd(result: SDKResultMessage): SessionEnd {
 	}
 	return {
 		kind: "failed",
-		message: [result.subtype, ...result.errors].join(": "),
+		message: [result.subtype, ...result.errors]
+			.join(": ")
+			// Claude Code's advice here is its setting that runs commands with no sandbox.
+			.replace(
+				/Set sandbox\.failIfUnavailable=false.*$/,
+				"Honeypot does not run an agent without the sandbox.",
+			),
 	};
 }
 

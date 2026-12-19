@@ -32,6 +32,24 @@ function inheritedConfig(): [string, string][] {
 	return pairs;
 }
 
+/**
+ * Variables for the git an agent runs. It reads no config, ignore file, or attributes file from the developer's
+ * home folder, which the agent cannot open, and git stops on a config file it cannot open.
+ */
+export function agentGitEnv(
+	pairs: Readonly<Record<string, string>> = {},
+): Record<string, string> {
+	return {
+		GIT_CONFIG_GLOBAL: devNull,
+		GIT_CONFIG_NOSYSTEM: "1",
+		...gitConfig({
+			"core.excludesFile": devNull,
+			"core.attributesFile": devNull,
+			...pairs,
+		}),
+	};
+}
+
 const pointsGitElsewhere = new Set([
 	"GIT_DIR",
 	"GIT_WORK_TREE",

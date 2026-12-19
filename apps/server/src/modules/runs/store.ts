@@ -60,6 +60,7 @@ export function createRuns(deps: {
 	readonly workspaceDir: string;
 	readonly serverUrl: URL;
 	readonly skillsDir: string;
+	readonly hiddenDirs: readonly string[];
 	readonly runtime: RuntimeConfig;
 }): Runs {
 	const { db, projects, agents, boards } = deps;
@@ -67,7 +68,10 @@ export function createRuns(deps: {
 		dir: deps.workspaceDir,
 		serverUrl: deps.serverUrl,
 	});
-	const runtime = createRuntime(deps.runtime, { skillsDir: deps.skillsDir });
+	const runtime = createRuntime(deps.runtime, {
+		skillsDir: deps.skillsDir,
+		hiddenDirs: deps.hiddenDirs,
+	});
 	const live = new Map<
 		RunId,
 		{ readonly controller: AbortController; readonly settled: Promise<void> }
@@ -93,7 +97,10 @@ export function createRuns(deps: {
 
 	const drive = async (
 		run: Run,
-		session: Omit<Session, "cwd" | "branch" | "scratch" | "gitEnv" | "onPart">,
+		session: Omit<
+			Session,
+			"cwd" | "branch" | "scratch" | "access" | "gitEnv" | "onPart"
+		>,
 		signal: AbortSignal,
 	): Promise<Ended | undefined> => {
 		const failed = (reason: RunFailure, message: string): Ended => ({
@@ -116,6 +123,7 @@ export function createRuns(deps: {
 				cwd: worktree.path,
 				branch: worktree.branch,
 				scratch: worktree.scratch,
+				access: worktree.access,
 				gitEnv: worktree.env,
 				onPart: (part) => {
 					if (signal.aborted) return;

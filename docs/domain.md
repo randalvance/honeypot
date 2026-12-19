@@ -33,6 +33,7 @@ This page defines the words Honeypot uses and the data shape behind each one. Co
 | Run | One execution of work in a project repo, in its own git worktree and branch. Until workflows arrive, a run is one agent working one brief. The workflows epic makes a run execute a workflow for one task. |
 | Brief | The instructions an agent receives for one run, such as "add a line to the README". |
 | Runtime adapter | The part of Honeypot that runs an agent for a run or a chat turn. The Claude Agent SDK is the first one. The tests use a stub that appends the brief to the README and echoes chat turns. |
+| Folder access | The folders one run or one chat turn may touch: the ones its agent reads and writes, the ones it only reads, and git's own storage for the run's branch. Every other folder on the machine is closed to the agent. |
 | Transcript part | One structured output item from an agent turn. It is a text block, a reasoning block, a tool call, or a tool result. Both runs and chat messages record transcript parts. |
 | Chat | A multi-turn conversation with the companion or an agent. A chat may attach a project and a repo, and it resumes its Claude session across turns. |
 | Chat message | One user prompt or assistant reply inside a chat. Each message holds ordered transcript parts and a status. |
@@ -243,6 +244,14 @@ interface Run {
 	startedAt: string;
 }
 
+/** The folders one run or one chat turn may touch. A runtime adapter enforces it. */
+interface FolderAccess {
+	write: string[];
+	read: string[];
+	/** Git's own storage for the run's branch. Only the agent's commands reach it. */
+	commands: { read: string[]; write: string[] };
+}
+
 type ChatAgent =
 	| { kind: "companion" }
 	| { kind: "agent"; agentId: AgentId; name: string };
@@ -311,6 +320,11 @@ A `SkillRef` is the name of a folder directly under the skills library. `mcpServ
 - A chat runs at most one turn at a time. Sending a message while the chat is `running` fails with a conflict error.
 - A chat that names a `repo` also names its `projectId`, and that repo belongs to the project.
 - A chat on a local repo reads the folder and runs `git status`, `git diff`, and `git log` on it. It never writes to the folder.
+- An agent in a chat writes only the chat's own working folder. It reads that folder and its project's local repo folder.
+- An agent in a run reads and writes only the run's worktree. Its git commands also write what a commit on the run's branch needs in Honeypot's clone of the repo.
+- No agent reads or writes another project's folder, another chat's or run's folder, Honeypot's database, or the rest of the home folder. This holds for its file tools, its commands and their child processes, symlinks, and `..` paths.
+- An agent's commands run only in the operating system's sandbox. When the sandbox cannot start, the run or the chat fails and says why.
+- Honeypot's commit of a run uses Honeypot's own clone and config, whatever the agent left in the worktree.
 - A chat that is `running` when the server stops becomes `failed` when the server starts again, and its streaming message becomes `stopped`.
 - Honeypot reads a local repo's origin when the repo is added and at the start of every issue sync of a board that links its project. The read asks Git for the folder's remotes. It runs no hook, contacts no remote, and writes nothing to the folder.
 - A board links at least one project, and each project at most once. A project may be on a board when none of its repos names a GitHub repo, and nothing syncs from it. The board says why for each local repo.
