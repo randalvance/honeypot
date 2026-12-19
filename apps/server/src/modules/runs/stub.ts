@@ -3,8 +3,14 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { git } from "../../git.ts";
 import type { ChatId } from "../chat/model.ts";
-import type { RunId } from "./model.ts";
-import type { ChatTurnEnd, RuntimeAdapter, SessionEnd } from "./runtime.ts";
+import type { RunId, TranscriptPart } from "./model.ts";
+import {
+	type AgentToolSet,
+	agentToolName,
+	type ChatTurnEnd,
+	type RuntimeAdapter,
+	type SessionEnd,
+} from "./runtime.ts";
 
 export function stubGateFile(gateDir: string, runId: RunId): string {
 	return join(gateDir, `${runId}.held`);
@@ -14,7 +20,10 @@ export function stubChatGateFile(gateDir: string, chatId: ChatId): string {
 	return join(gateDir, `chat-${chatId}.held`);
 }
 
-/** A run appends the brief to `README.md` and never runs git. A chat turn reports its folders and the Git repo that git finds from its working directory. A brief `fail: <message>` ends the session failed after its edit. */
+/**
+ * A run appends the brief to `README.md` and never runs git. A chat turn reports its folders and the Git repo that git finds from its working directory.
+ * Each line `tool <name> <json>` in a brief or a prompt calls that Honeypot tool with that input. A brief `fail: <message>` ends the session failed after its edit.
+ */
 export function createStubRuntime(config: {
 	readonly gateDir?: string;
 }): RuntimeAdapter {
@@ -35,6 +44,7 @@ export function createStubRuntime(config: {
 					output: "Updated README.md",
 					isError: false,
 				});
+				await callTools(session.brief, session.tools, callId, session.onPart);
 				if (config.gateDir !== undefined) {
 					const gate = stubGateFile(config.gateDir, session.runId);
 					await writeFile(gate, "");
@@ -86,6 +96,7 @@ export function createStubRuntime(config: {
 					output: `Workspace ready at ${turn.cwd}, ${enclosingRepo === undefined ? "outside any Git repo" : `inside the Git repo ${enclosingRepo}`}`,
 					isError: false,
 				});
+				await callTools(turn.prompt, turn.tools, callId, turn.onPart);
 				if (config.gateDir !== undefined) {
 					const gate = stubChatGateFile(config.gateDir, turn.chatId);
 					await writeFile(gate, "");
@@ -111,6 +122,30 @@ export function createStubRuntime(config: {
 			return { kind: "finished", sessionId };
 		},
 	};
+}
+
+async function callTools(
+	text: string,
+	set: AgentToolSet | undefined,
+	callPrefix: string,
+	onPart: ((part: TranscriptPart) => void) | undefined,
+): Promise<void> {
+	const lines = [...text.matchAll(/^tool (\w+) (\{.*\})$/gm)];
+	for (const [index, [, name = "", json = "{}"]] of lines.entries()) {
+		const callId = `${callPrefix}-tool-${index}`;
+		const input = JSON.parse(json) as Record<string, unknown>;
+		onPart?.({
+			kind: "tool_call",
+			callId,
+			name: agentToolName({ name }),
+			input,
+		});
+		const offered = set?.tools.find((entry) => entry.name === name);
+		const result = offered
+			? await offered.call(input)
+			: { output: `no tool ${name} in this session`, isError: true };
+		onPart?.({ kind: "tool_result", callId, ...result });
+	}
 }
 
 async function exists(path: string): Promise<boolean> {

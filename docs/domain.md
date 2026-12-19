@@ -20,7 +20,10 @@ This page defines the words Honeypot uses and the data shape behind each one. Co
 | Repo inspection | What Honeypot reads about a repo source before it is added: the repo it names, the projects that already have it, and a local repo's uncommitted changes. It writes nothing. |
 | Artifact | A file, link, or note that an agent produces in a run. A handoff carries it to the next agent. Artifacts arrive with workflows. |
 | Context | Standing knowledge about a project, such as conventions and architecture notes. Every agent that works on the project receives it. |
-| Task | One piece of software work in a project. A task can mirror a GitHub issue. |
+| Task | One GitHub issue of a project repo, as Honeypot last read it. It copies the issue's title, body, labels, assignees, and state. It has no status of its own. The web app calls a task a ticket. |
+| Issue sync | The one-way copy of GitHub issues into tasks. It reads GitHub and never writes to it. |
+| Status labels | A board's setting that says which GitHub labels name each task status. |
+| Assignment | The agent a person assigned a task to. It lives in Honeypot only, apart from the issue's GitHub assignees. |
 | Playbook | A strategy for one kind of task. It names the tasks it fits, the workflow that runs them, and the brief each step's agent receives. |
 | Workflow | How work moves between agents. It lists the steps, the agent at each step, and the allowed transitions between steps. |
 | Step | One step in a workflow. One agent staffs it. |
@@ -33,7 +36,7 @@ This page defines the words Honeypot uses and the data shape behind each one. Co
 | Chat | A multi-turn conversation with the companion or an agent. A chat may attach a project and a repo, and it resumes its Claude session across turns. |
 | Chat message | One user prompt or assistant reply inside a chat. Each message holds ordered transcript parts and a status. |
 | Handoff | A recorded transition inside a run. It carries the artifacts from one agent to the next. Handoffs arrive with workflows. |
-| Board | The kanban view of tasks. It can sync with a GitHub Projects board. |
+| Board | A named kanban view of the tasks of one or more projects, with one column for each task status. Its status labels decide each task's column. A project can be on several boards. |
 | Factory view | The live view of runs. It shows each agent at work and each handoff to the next step. |
 
 ## Data shape
@@ -53,6 +56,7 @@ type WorkflowId = Brand<string, "WorkflowId">;
 type StepId = Brand<string, "StepId">;
 type PlaybookId = Brand<string, "PlaybookId">;
 type TaskId = Brand<string, "TaskId">;
+type BoardId = Brand<string, "BoardId">;
 type RunId = Brand<string, "RunId">;
 type ChatId = Brand<string, "ChatId">;
 type ChatMessageId = Brand<string, "ChatMessageId">;
@@ -147,15 +151,59 @@ interface Playbook {
 }
 
 type TaskStatus = "backlog" | "ready" | "in_progress" | "in_review" | "done";
+type IssueState = "open" | "closed" | "missing";
 
 interface Task {
 	id: TaskId;
 	projectId: ProjectId;
+	issue: {
+		repo: { owner: string; name: string };
+		number: number;
+		url: string;
+		state: IssueState;
+	};
 	title: string;
 	body: string;
-	status: TaskStatus;
-	playbook?: PlaybookId;
-	issue?: { repo: RepoRef; number: number };
+	labels: string[];
+	assignees: string[];
+	agent?: { id: AgentId; name: string };
+	synced?: "new" | "updated";
+	updatedAt: string;
+}
+
+type StatusLabels = Record<TaskStatus, string[]>;
+
+type BoardTask = Task & { status: TaskStatus; statusLabels: string[] };
+
+type TaskField = "title" | "body" | "labels" | "assignees";
+type TaskActor = { kind: "person" };
+
+type TaskActivity =
+	| { kind: "imported"; id: number; at: string }
+	| { kind: "updated"; id: number; at: string; fields: TaskField[] }
+	| { kind: "issue_state"; id: number; at: string; state: IssueState }
+	| { kind: "assigned"; id: number; at: string; agent: { id: AgentId; name: string }; by: TaskActor }
+	| { kind: "unassigned"; id: number; at: string; agent: { id: AgentId; name: string }; by: TaskActor };
+
+interface SyncFailure {
+	repo: RepoKey;
+	reason: "auth_expired" | "rate_limited" | "repo_unreadable" | "github_unavailable";
+	message: string;
+	retryAt?: string;
+}
+
+type BoardSync =
+	| { kind: "idle" }
+	| { kind: "syncing" }
+	| { kind: "failed"; at: string; failures: [SyncFailure, ...SyncFailure[]] };
+
+interface Board {
+	id: BoardId;
+	name: string;
+	projectIds: [ProjectId, ...ProjectId[]];
+	statusLabels: StatusLabels;
+	lastSyncedAt?: string;
+	sync: BoardSync;
 }
 
 type RunFailure = "workspace_failed" | "agent_failed" | "interrupted" | "cancelled";
@@ -231,6 +279,8 @@ A run copies its repo and its agent's name when it starts, so it reads the same 
 
 A chat stores its agent snapshot, optional project and repo, and `claudeSessionId` once the runtime reports one. Follow-up turns pass that session id back to the runtime to continue the same conversation. Each assistant message accumulates `TranscriptPart` entries as the runtime streams them.
 
+A task belongs to one project and one issue, so two projects that share a repo each have their own task for an issue. `assignees` holds the issue's GitHub logins, and `agent` is the Honeypot agent a person assigned the task to. The two are separate, and `agent` is never written to GitHub. `synced` says what the last sync of the task's repo did to it. `updatedAt` is when the issue last changed on GitHub. An issue state of `missing` means GitHub no longer shows the issue: it was deleted or transferred, or the token cannot read it. A `BoardTask` is a task as one board shows it: `status` is its column there, and `statusLabels` holds the task's labels that put it there. An `assigned` or `unassigned` entry keeps the agent's name as it was, so it reads the same after the agent is renamed or deleted. `TaskActor` has one kind, because Honeypot has no accounts and only a person assigns. A board's `lastSyncedAt` is the last sync that read every repo. A `failed` sync names each repo it could not read, and the other repos did sync. When workflows arrive, a task gains `playbook`.
+
 A local repo's `path` is the top level of its Git repo with symlinks resolved, so a subfolder names its repo's top level. Its `name` is the folder's name, and its `defaultBranch` is the branch checked out when it was added. A repo's key is `owner/name` or the path. The API names a repo by its key, and GitHub keys compare ignoring case while local keys compare exactly. A repo source is parsed from one string: `https://github.com/owner/name`, `git@github.com:owner/name.git`, and `owner/name` name a GitHub repo, and a string that starts with `/` or `~` names a folder, with `~` as the server's home folder. A repo inspection's `uncommitted` counts the lines `git status --porcelain` prints in the folder, untracked files included.
 
 A `SkillRef` is the name of a folder directly under the skills library. `mcpServers` has the shape of the `mcpServers` map in a Claude Code `.mcp.json` file. Each key is a server name, and a stdio entry may leave out its `type`.
@@ -256,3 +306,16 @@ A `SkillRef` is the name of a folder directly under the skills library. `mcpServ
 - A chat that names a `repo` also names its `projectId`, and that repo belongs to the project.
 - A chat on a local repo reads the folder and runs `git status`, `git diff`, and `git log` on it. It never writes to the folder.
 - A chat that is `running` when the server stops becomes `failed` when the server starts again, and its streaming message becomes `stopped`.
+- A board links at least one project, and each project at most once. A project with no GitHub repo may be on a board, and nothing syncs from it.
+- A board shows every task of its projects whose repo the project still has. Deleting a board deletes no task.
+- Nothing in Honeypot sets a task's status. A board works it out from the issue and the board's status labels: a closed issue is in `done` whatever its labels, and any other issue is in the furthest status that one of its labels names, or in `backlog` when none does.
+- A label names one status on a board, and a status can have several labels. Label names compare ignoring case, as on GitHub. Honeypot never creates or changes a label on GitHub.
+- Status labels belong to the board. Two boards can show one task in different columns, and saving a board's status labels moves its tasks at once, with no sync.
+- An issue sync starts only when someone asks for it. It reads the open issues of every GitHub repo of the board's projects, without pull requests, and it never writes to GitHub.
+- An issue sync creates a task for an issue it has not seen. For a task it knows, it copies the title, body, labels, assignees, and state. It is the only thing that creates a task or changes those fields.
+- A task never leaves a board because of GitHub. A closed issue keeps its task. An issue that GitHub no longer shows keeps its task, with the labels it last had.
+- A sync with no change on GitHub changes no task, except that it clears `synced`.
+- One repo that fails to sync keeps its tasks as they were and does not stop the other repos.
+- A person assigns a task to one agent, changes the assignment, or clears it. The assignment belongs to the task, so every board shows the same one. Assigning records who did it and when, and starts no run.
+- No sync changes an assignment, also when the issue closes or is gone. Deleting the agent keeps the task and leaves it unassigned.
+- An agent in a chat or a run reaches only the tasks of that chat's or run's project. It can list them and read one, with the column on each board that links the project, and it can list the tasks assigned to it. It cannot change a task.

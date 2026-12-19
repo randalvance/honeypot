@@ -19,6 +19,25 @@ export type {
 	SkillRef,
 } from "./modules/agents/model.ts";
 export type {
+	Board,
+	BoardId,
+	BoardInput,
+	BoardSummary,
+	BoardSync,
+	BoardTask,
+	IssueState,
+	StatusLabels,
+	SyncFailure,
+	SyncResult,
+	Task,
+	TaskActivity,
+	TaskAgent,
+	TaskAssignment,
+	TaskField,
+	TaskId,
+	TaskStatus,
+} from "./modules/boards/model.ts";
+export type {
 	Chat,
 	ChatAgent,
 	ChatId,

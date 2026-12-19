@@ -72,6 +72,39 @@ const storedRows: { [Type in ServerEventType]: [unknown, ...unknown[]] } = {
 			at: "2026-12-16T10:00:01.000Z",
 		},
 	],
+	"board.changed": [
+		{
+			type: "board.changed",
+			boardId: "2f6d1c3a-9b7e-4d21-8a54-6c0e9f1b2d37",
+			seq: 10,
+			at: "2026-12-19T09:30:00.000Z",
+		},
+	],
+	"tasks.synced": [
+		{
+			type: "tasks.synced",
+			projectId: "0b6f2a52-6a1e-4c55-9a2f-3d1c8e7b4a90",
+			seq: 11,
+			at: "2026-12-19T09:30:01.000Z",
+		},
+	],
+	"task.assigned": [
+		{
+			type: "task.assigned",
+			taskId: "5d0c8a4e-2b7f-4e19-8c3a-9f6e1d2b7c40",
+			projectId: "0b6f2a52-6a1e-4c55-9a2f-3d1c8e7b4a90",
+			agentId: "7a1e3c9d-4f2b-4a68-b5d0-2c8e6f1a9b30",
+			seq: 12,
+			at: "2026-12-19T09:30:02.000Z",
+		},
+		{
+			type: "task.assigned",
+			taskId: "5d0c8a4e-2b7f-4e19-8c3a-9f6e1d2b7c40",
+			projectId: "0b6f2a52-6a1e-4c55-9a2f-3d1c8e7b4a90",
+			seq: 13,
+			at: "2026-12-19T09:30:03.000Z",
+		},
+	],
 };
 
 test("every event row ever stored still parses with today's schema", () => {

@@ -29,7 +29,7 @@ export function Shell() {
 					))}
 				</nav>
 			</aside>
-			<div className="flex flex-1 flex-col">
+			<div className="flex min-w-0 flex-1 flex-col">
 				<header className="flex h-12 items-center justify-end border-b px-6">
 					<Badge
 						role="status"

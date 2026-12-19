@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { AgentId } from "./modules/agents/model.ts";
+import { BoardId, TaskId } from "./modules/boards/model.ts";
 import { ChatId, ChatMessageId } from "./modules/chat/model.ts";
 import { ProjectId } from "./modules/projects/model.ts";
 import { RunId, TranscriptPart } from "./modules/runs/model.ts";
@@ -26,6 +27,16 @@ export const ServerEvent = z.discriminatedUnion("type", [
 		chatId: ChatId,
 		messageId: ChatMessageId,
 		part: TranscriptPart,
+	}),
+	z.object({ type: z.literal("board.changed"), boardId: BoardId }),
+	/** An issue sync added or changed tasks of the project. */
+	z.object({ type: z.literal("tasks.synced"), projectId: ProjectId }),
+	/** A person assigned the task to the agent, or to none when `agentId` is unset. */
+	z.object({
+		type: z.literal("task.assigned"),
+		taskId: TaskId,
+		projectId: ProjectId,
+		agentId: AgentId.optional(),
 	}),
 ]);
 export type ServerEvent = z.infer<typeof ServerEvent>;

@@ -63,6 +63,7 @@ const server = await start({
 		apiUrl: new URL(env.data.GITHUB_API_URL),
 		serverUrl: new URL(env.data.GITHUB_SERVER_URL),
 		token,
+		reloadToken: () => loadGitHubToken(process.env),
 	},
 	runtime: runtime.data,
 });

@@ -1,5 +1,6 @@
 import type {
 	AgentId,
+	BoardId,
 	Chat,
 	ChatId,
 	ChatMessage,
@@ -9,6 +10,7 @@ import type {
 	ServerEventType,
 	StoredEvent,
 	StoredTranscriptPart,
+	TaskId,
 } from "@honeypot/server/api";
 import type { StreamStatus } from "@honeypot/server/events";
 import {
@@ -54,6 +56,19 @@ export const runKeys = {
 	list: ["runs", "list"] as const,
 	detail: (id: RunId) => ["runs", "detail", id] as const,
 	parts: (id: RunId) => ["runs", "parts", id] as const,
+};
+
+export const boardKeys = {
+	all: ["boards"] as const,
+	list: ["boards", "list"] as const,
+	detail: (id: BoardId) => ["boards", "detail", id] as const,
+	labels: (projectIds: readonly ProjectId[]) =>
+		["boards", "labels", ...projectIds] as const,
+};
+
+export const taskKeys = {
+	all: ["tasks"] as const,
+	detail: (id: TaskId) => ["tasks", "detail", id] as const,
 };
 
 export const projectQueries = {
@@ -174,6 +189,49 @@ export const runQueries = {
 		}),
 };
 
+export const boardQueries = {
+	list: () =>
+		queryOptions({
+			queryKey: boardKeys.list,
+			queryFn: async () => (await unwrap(client.api.boards.$get())).boards,
+		}),
+	detail: (id: BoardId) =>
+		queryOptions({
+			queryKey: boardKeys.detail(id),
+			queryFn: async () =>
+				await unwrap(
+					client.api.boards[":boardId"].$get({ param: { boardId: id } }),
+				),
+			retry: retryUnlessNotFound,
+		}),
+	/** The label names on the tasks of these projects. */
+	labels: (projectIds: readonly ProjectId[]) =>
+		queryOptions({
+			queryKey: boardKeys.labels(projectIds),
+			queryFn: async () =>
+				(
+					await unwrap(
+						client.api.boards.labels.$get({
+							query: { projectId: [...projectIds] },
+						}),
+					)
+				).labels,
+			enabled: projectIds.length > 0,
+		}),
+};
+
+export const taskQueries = {
+	detail: (id: TaskId) =>
+		queryOptions({
+			queryKey: taskKeys.detail(id),
+			queryFn: async () =>
+				await unwrap(
+					client.api.tasks[":taskId"].$get({ param: { taskId: id } }),
+				),
+			retry: retryUnlessNotFound,
+		}),
+};
+
 export const staleAfter: {
 	[T in ServerEventType]: (event: EventOf<T>) => QueryKey[];
 } = {
@@ -182,16 +240,25 @@ export const staleAfter: {
 		projectKeys.list,
 		projectKeys.detail(event.projectId),
 		projectKeys.repoSources,
+		// A board shows a project's name and the tasks of the repos it has now.
+		boardKeys.all,
 	],
 	"companion.changed": () => [agentKeys.companion],
 	"agent.changed": (event) => [
 		agentKeys.agents.list,
 		agentKeys.agents.detail(event.agentId),
+		// A task shows its agent's name, and deleting the agent leaves the task unassigned.
+		boardKeys.all,
+		taskKeys.all,
 	],
 	"run.changed": (event) => [runKeys.list, runKeys.detail(event.runId)],
 	"run.part": () => [],
 	"chat.changed": (event) => [chatKeys.list, chatKeys.detail(event.chatId)],
 	"chat.part": () => [],
+	"board.changed": (event) => [boardKeys.list, boardKeys.detail(event.boardId)],
+	// A task shows on every board that links its project.
+	"tasks.synced": () => [boardKeys.all, taskKeys.all],
+	"task.assigned": (event) => [boardKeys.all, taskKeys.detail(event.taskId)],
 };
 
 function staleFor(event: StoredEvent): QueryKey[] {

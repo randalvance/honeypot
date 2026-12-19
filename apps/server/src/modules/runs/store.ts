@@ -4,6 +4,8 @@ import type { Database, Reader } from "../../db.ts";
 import type { ServerEvent } from "../../events.ts";
 import { ApiError, notFound } from "../../http.ts";
 import type { Agents } from "../agents/store.ts";
+import type { Boards } from "../boards/store.ts";
+import { boardTools } from "../boards/tools.ts";
 import { repoKey, repoRef, sameRepoKey } from "../projects/model.ts";
 import type { Projects } from "../projects/store.ts";
 import {
@@ -54,12 +56,13 @@ export function createRuns(deps: {
 	readonly db: Database;
 	readonly projects: Projects;
 	readonly agents: Agents;
+	readonly boards: Boards;
 	readonly workspaceDir: string;
 	readonly serverUrl: URL;
 	readonly skillsDir: string;
 	readonly runtime: RuntimeConfig;
 }): Runs {
-	const { db, projects, agents } = deps;
+	const { db, projects, agents, boards } = deps;
 	const worktrees = createWorktrees({
 		dir: deps.workspaceDir,
 		serverUrl: deps.serverUrl,
@@ -195,6 +198,7 @@ export function createRuns(deps: {
 				return { value: undefined, events: changed(id) };
 			});
 			const run = get(id);
+			const tools = boardTools(boards, project.id, agent.id);
 			const controller = new AbortController();
 			const settled = drive(
 				run,
@@ -204,6 +208,7 @@ export function createRuns(deps: {
 					project: { name: project.name, context: project.context },
 					repo,
 					brief: input.brief,
+					...(tools === undefined ? {} : { tools }),
 				},
 				controller.signal,
 			)

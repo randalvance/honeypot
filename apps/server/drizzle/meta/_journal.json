@@ -64,6 +64,13 @@
       "when": 1797603720516,
       "tag": "0008_rename_minion_to_agent",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1797673684576,
+      "tag": "0009_boards",
+      "breakpoints": true
     }
   ]
 }

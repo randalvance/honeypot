@@ -16,6 +16,8 @@ import {
 } from "./modules/agents/routes.ts";
 import type { SkillsLibrary } from "./modules/agents/skills.ts";
 import type { Agents } from "./modules/agents/store.ts";
+import { boardsRoute, tasksRoute } from "./modules/boards/routes.ts";
+import type { Boards } from "./modules/boards/store.ts";
 import { chatsRoute } from "./modules/chat/routes.ts";
 import type { Chats } from "./modules/chat/store.ts";
 import { projectsRoute, repoSourcesRoute } from "./modules/projects/routes.ts";
@@ -30,6 +32,7 @@ export function createApp(
 	library: SkillsLibrary,
 	runs: Runs,
 	chats: Chats,
+	boards: Boards,
 ) {
 	const app = new Hono().basePath("/api");
 	app.notFound((c) => c.json(notFound("route"), errorStatus.not_found));
@@ -48,7 +51,9 @@ export function createApp(
 		.route("/agents", agentsRoute(agents))
 		.route("/skills", skillsRoute(library))
 		.route("/runs", runsRoute(runs))
-		.route("/chats", chatsRoute(chats));
+		.route("/chats", chatsRoute(chats))
+		.route("/boards", boardsRoute(boards))
+		.route("/tasks", tasksRoute(boards));
 }
 
 type ErrorResponses = {
