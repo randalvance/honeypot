@@ -235,6 +235,7 @@ test("a project takes a Git repo in a folder on the server's disk, read at its t
 		path: realpathSync(top),
 		name: "checkout-web",
 		defaultBranch: "trunk",
+		origin: { kind: "none" },
 	};
 
 	const project = await createProject(api, [top]);
@@ -274,6 +275,7 @@ test("a leading ~ in a folder path is the server's home folder", async () => {
 			path: realpathSync(join(home, "work", "billing")),
 			name: "billing",
 			defaultBranch: "main",
+			origin: { kind: "none" },
 		},
 	]);
 });
@@ -428,6 +430,7 @@ test("inspecting a folder names its repo, counts its uncommitted changes, names 
 		path: realpathSync(top),
 		name: "payments",
 		defaultBranch: "main",
+		origin: { kind: "none" },
 	};
 
 	expect(await inspected(api, subfolder)).toEqual({
@@ -575,4 +578,71 @@ test("the web client sees branded ids and every error body", () => {
 	expectTypeOf<BodyAt<201>["project"]["id"]>().toEqualTypeOf<ProjectId>();
 	expectTypeOf<BodyAt<422>>().toEqualTypeOf<ApiErrorBody>();
 	expectTypeOf<BodyAt<502>>().toEqualTypeOf<ApiErrorBody>();
+});
+
+test("a folder's origin remote names its GitHub repo in every URL form, and nothing of a URL but its host is kept", async () => {
+	const server = await startFresh(tempDbPath(), {
+		github: {
+			apiUrl: new URL("http://127.0.0.1:9/"),
+			serverUrl: new URL("https://github.com/"),
+			token: "unused",
+		},
+	});
+	const api = hc<AppType>(server.url.href).api;
+	const top = tempFolder("payments");
+	await initRepo(top, "main");
+	const originOf = async (remote: string) => {
+		await git(top, "config", "remote.origin.url", remote);
+		const inspection = await inspected(api, top);
+		if (inspection.kind !== "local") throw new Error("expected a folder");
+		return inspection.repo.origin;
+	};
+	expect((await inspected(api, top)).repo).toMatchObject({
+		origin: { kind: "none" },
+	});
+	const github = { kind: "github", repo: "acme/pay.ments" };
+	for (const remote of [
+		"https://github.com/acme/pay.ments.git",
+		"https://github.com/acme/pay.ments",
+		"https://github.com/acme/pay.ments/",
+		"https://mira:hunter2@github.com/acme/pay.ments.git",
+		"http://github.com/acme/pay.ments.git",
+		"git@github.com:acme/pay.ments.git",
+		"git@github.com:acme/pay.ments",
+		"github.com:acme/pay.ments.git",
+		"ssh://git@github.com/acme/pay.ments.git",
+		"ssh://git@github.com:22/acme/pay.ments",
+		"ssh://git@ssh.github.com:443/acme/pay.ments.git",
+		"git://github.com/acme/pay.ments.git",
+	]) {
+		expect(await originOf(remote), remote).toEqual(github);
+	}
+	const elsewhere = { kind: "elsewhere", host: "gitlab.example" };
+	for (const remote of [
+		"https://mira:hunter2@gitlab.example/acme/pay.ments.git",
+		"git@gitlab.example:acme/pay.ments.git",
+		"ssh://mira@gitlab.example/acme/pay.ments.git",
+	]) {
+		expect(await originOf(remote), remote).toEqual(elsewhere);
+	}
+	for (const [remote, host] of [
+		[
+			"https://github.com.evil.example/acme/pay.ments.git",
+			"github.com.evil.example",
+		],
+		["https://github.com@evil.example/acme/pay.ments.git", "evil.example"],
+	] as const) {
+		expect(await originOf(remote), remote).toEqual({ kind: "elsewhere", host });
+	}
+	for (const remote of [
+		"/srv/git/pay.ments.git",
+		"../pay.ments.git",
+		"file:///srv/git/acme/pay.ments.git",
+		"https://github.com/acme",
+		"https://github.com/acme/pay.ments/issues",
+		"https://github.com:8443/acme/pay.ments.git",
+	]) {
+		const origin = await originOf(remote);
+		expect(origin?.kind, remote).toBe("elsewhere");
+	}
 });

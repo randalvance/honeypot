@@ -1,8 +1,11 @@
-import { existsSync } from "node:fs";
+import { existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { APIRequestContext, Page } from "@playwright/test";
 import type { ChatId } from "../apps/server/src/api.ts";
 import { stubChatGateFile } from "../apps/server/src/modules/runs/stub.ts";
+import { git, initRepo } from "../apps/server/test/git.ts";
 import { expect, test } from "./fixtures.ts";
 
 const hostile =
@@ -217,6 +220,70 @@ test("a board whose labels match nothing says so, and offers the labels its tick
 	await edit.getByRole("button", { name: "Save" }).click();
 	await expect(column(page, "In progress")).toContainText("Uses other labels");
 	await expect(help).toHaveCount(0);
+});
+
+test("a board on a local repo says why nothing syncs, and syncs the GitHub repo its origin names once it has one", async ({
+	page,
+	request,
+	honeypot,
+}) => {
+	const dir = mkdtempSync(join(tmpdir(), "honeypot-e2e-folder-"));
+	try {
+		const folder = join(realpathSync(dir), "finance-app");
+		await initRepo(folder, "main");
+		const made = await request.post("/api/projects", {
+			data: { name: "Finance", repos: [folder] },
+		});
+		const { project } = (await made.json()) as { project: { id: string } };
+		const created = await request.post("/api/boards", {
+			data: {
+				name: "Finance",
+				projectIds: [project.id],
+				statusLabels: {
+					backlog: [],
+					ready: ["status: ready"],
+					in_progress: [],
+					in_review: [],
+					done: [],
+				},
+			},
+		});
+		const { board } = (await created.json()) as { board: { id: string } };
+		honeypot.github
+			.issues("acme/api")
+			.push({ number: 7, title: "Budget totals drift" });
+
+		await page.goto(`/boards/${board.id}`);
+		const note = page.getByRole("note", {
+			name: "Local repos with no issues to sync",
+		});
+		await expect(note).toContainText(folder);
+		await expect(note).toContainText("It has no origin remote");
+		await page.getByRole("button", { name: "Sync now" }).first().click();
+		await expect(
+			page.getByText("Could not sync Finance"),
+			"a sync with nothing to read says so",
+		).toBeVisible();
+		await expect(note).toBeVisible();
+
+		await git(
+			folder,
+			"remote",
+			"add",
+			"origin",
+			new URL("acme/api.git", honeypot.github.config.serverUrl).href,
+		);
+		await page.getByRole("button", { name: "Sync now" }).first().click();
+		await expect(page.getByText("Synced Finance: 1 new")).toBeVisible();
+		await expect(column(page, "Backlog")).toContainText("Budget totals drift");
+		await expect(note).toHaveCount(0);
+		await expect(
+			page.getByRole("list", { name: "Linked projects" }),
+			"the board names the GitHub repo the local project syncs from",
+		).toHaveText(/Finance.*issues sync from.*acme\/api/);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
 });
 
 test("an agent in a chat on a linked project lists that project's tickets", async ({

@@ -71,6 +71,13 @@
       "when": 1797673684576,
       "tag": "0009_boards",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1797678581913,
+      "tag": "0010_local_repo_origin",
+      "breakpoints": true
     }
   ]
 }

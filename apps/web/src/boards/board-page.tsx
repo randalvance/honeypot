@@ -63,14 +63,15 @@ import {
 	failureBody,
 	failureTitle,
 	GithubMark,
-	githubRepos,
 	IssueLabels,
+	localIssueRepos,
+	nothingToSync,
 	ProjectChip,
 	statusIcon,
 	statusLabel,
-	syncable,
 	taskStatuses,
 	ticketRef,
+	unsyncedFolders,
 	useNow,
 } from "@/boards/parts";
 import { IssueStateBadge, TaskSheet, useAssign } from "@/boards/task-sheet";
@@ -179,10 +180,8 @@ function BoardView({
 	const linked = projects.filter((project) =>
 		board.projectIds.includes(project.id),
 	);
-	const withoutGithub = linked.filter(
-		(project) => githubRepos(project).length === 0,
-	);
-	const canSync = syncable(board, projects);
+	const unsynced = unsyncedFolders(linked);
+	const canSync = !nothingToSync(linked);
 	const syncing = board.sync.kind === "syncing" || sync.isPending;
 	const open = tasks.find((task) => task.id === taskId);
 	const unmapped =
@@ -241,7 +240,10 @@ function BoardView({
 				<ul aria-label="Linked projects" className="flex flex-wrap gap-1.5">
 					{linked.map((project) => (
 						<li key={project.id}>
-							<ProjectChip name={project.name} />
+							<ProjectChip
+								name={project.name}
+								syncsFrom={localIssueRepos(project)}
+							/>
 						</li>
 					))}
 				</ul>
@@ -251,7 +253,7 @@ function BoardView({
 					<Button
 						size="sm"
 						variant="outline"
-						disabled={!canSync || syncing}
+						disabled={syncing}
 						onClick={() => sync.mutate()}
 					>
 						<RefreshCwIcon className={cn(syncing && "animate-spin")} />
@@ -313,17 +315,25 @@ function BoardView({
 					</Button>
 				</div>
 			)}
-			{withoutGithub.length > 0 && linked.length > withoutGithub.length && (
-				<div className="flex items-center gap-2 border-b bg-warning/10 px-4 py-2 text-xs">
+			{unsynced.length > 0 && (
+				<div
+					role="note"
+					aria-label="Local repos with no issues to sync"
+					className="flex items-start gap-2 border-b bg-warning/10 px-4 py-2 text-xs"
+				>
 					<FolderIcon
 						aria-hidden="true"
 						className="size-4 shrink-0 text-warning-foreground"
 					/>
-					<p>
-						{withoutGithub.map((project) => project.name).join(", ")}{" "}
-						{withoutGithub.length === 1 ? "has" : "have"} no GitHub repo, so
-						nothing syncs from {withoutGithub.length === 1 ? "it" : "them"}.
-					</p>
+					<div className="min-w-0 space-y-1">
+						{unsynced.map(({ project, repo, problem }) => (
+							<p key={`${project.id}-${repo.path}`}>
+								<span className="font-medium">{project.name}</span> has no
+								issues to sync from its local repo{" "}
+								<code className="break-all">{repo.path}</code>. {problem}
+							</p>
+						))}
+					</div>
 				</div>
 			)}
 			{unmapped && (
@@ -387,7 +397,6 @@ function BoardView({
 						board={board}
 						syncing={syncing}
 						canSync={canSync}
-						linked={linked}
 						onSync={() => sync.mutate()}
 						onEdit={() => setEditing(true)}
 					/>
@@ -427,14 +436,13 @@ function BoardEmpty({
 	board,
 	syncing,
 	canSync,
-	linked,
 	onSync,
 	onEdit,
 }: {
 	board: Board;
 	syncing: boolean;
+	/** Whether a sync may find a GitHub repo to read. */
 	canSync: boolean;
-	linked: ProjectSummary[];
 	onSync: () => void;
 	onEdit: () => void;
 }) {
@@ -469,7 +477,7 @@ function BoardEmpty({
 				? "No open issues"
 				: "No tickets yet";
 	const description = !canSync
-		? `${linked.map((project) => project.name).join(" and ")} ${linked.length === 1 ? "works" : "work"} in a local repo with no GitHub repo, so there are no issues to bring in. Tickets come only from GitHub issues.`
+		? "No linked project has a GitHub repo, or a local repo whose origin remote is one. The note above says what to do. Sync reads each local repo's origin remote again."
 		: failed
 			? "The first sync failed. Fix the problem above and sync again."
 			: board.lastSyncedAt
@@ -485,7 +493,7 @@ function BoardEmpty({
 				<EmptyDescription>{description}</EmptyDescription>
 			</EmptyHeader>
 			<EmptyContent>
-				{canSync && !failed ? (
+				{!failed ? (
 					<Button onClick={onSync}>
 						<RefreshCwIcon /> Sync now
 					</Button>

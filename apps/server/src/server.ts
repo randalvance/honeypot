@@ -44,7 +44,11 @@ export async function start(config: Config): Promise<RunningServer> {
 	const broadcast = createBroadcast();
 	const db = openDatabase(config.dbPath, broadcast);
 	const github = createGitHub(config.github);
-	const projects = createProjects({ db, github, local: createLocalRepos() });
+	const projects = createProjects({
+		db,
+		github,
+		local: createLocalRepos({ serverUrl: config.github.serverUrl }),
+	});
 	const boards = createBoards({ db, projects, github });
 	const library = createSkillsLibrary(config.skillsDir);
 	const agents = createAgents({ db, library });

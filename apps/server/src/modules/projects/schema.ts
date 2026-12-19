@@ -1,6 +1,12 @@
 import { sql } from "drizzle-orm";
 import { check, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
-import type { ContextId, ProjectId, RepoKey, RepoRef } from "./model.ts";
+import type {
+	ContextId,
+	LocalOrigin,
+	ProjectId,
+	RepoKey,
+	RepoRef,
+} from "./model.ts";
 
 export const projects = sqliteTable("projects", {
 	id: text("id").$type<ProjectId>().primaryKey(),
@@ -17,6 +23,8 @@ export const projectRepos = sqliteTable(
 		kind: text("kind").$type<RepoRef["kind"]>().notNull(),
 		key: text("key").$type<RepoKey>().notNull(),
 		defaultBranch: text("default_branch").notNull(),
+		/** A local repo's `origin` remote as last read. Null for a GitHub repo and for a folder not read yet. */
+		origin: text("origin", { mode: "json" }).$type<LocalOrigin>(),
 	},
 	(t) => [
 		primaryKey({ columns: [t.projectId, t.key] }),
