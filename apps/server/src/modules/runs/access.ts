@@ -124,7 +124,8 @@ function expandHome(path: string): string {
 }
 
 /** The path with every symlink resolved. A part that does not exist yet stays as written under its resolved parent. */
-function real(path: string): string {
+/** The path with its symlinks resolved, as far as it exists. */
+export function real(path: string): string {
 	try {
 		return realpathSync.native(path);
 	} catch {

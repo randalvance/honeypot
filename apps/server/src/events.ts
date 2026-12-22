@@ -2,6 +2,10 @@ import { z } from "zod";
 import { AgentId } from "./modules/agents/model.ts";
 import { BoardId, TaskId } from "./modules/boards/model.ts";
 import { ChatId, ChatMessageId } from "./modules/chat/model.ts";
+import {
+	PermissionRequestId,
+	PermissionSubject,
+} from "./modules/permissions/model.ts";
 import { ProjectId } from "./modules/projects/model.ts";
 import { RunId, TranscriptPart } from "./modules/runs/model.ts";
 
@@ -37,6 +41,18 @@ export const ServerEvent = z.discriminatedUnion("type", [
 		taskId: TaskId,
 		projectId: ProjectId,
 		agentId: AgentId.optional(),
+	}),
+	/** The levels or rules of the companion or one agent changed. */
+	z.object({
+		type: z.literal("permissions.changed"),
+		subject: PermissionSubject,
+	}),
+	/** A permission request of the chat or the run was asked, answered, or withdrawn, or its action moved on. */
+	z.object({
+		type: z.literal("permission.request.changed"),
+		requestId: PermissionRequestId,
+		chatId: ChatId.optional(),
+		runId: RunId.optional(),
 	}),
 ]);
 export type ServerEvent = z.infer<typeof ServerEvent>;

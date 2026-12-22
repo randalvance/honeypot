@@ -105,6 +105,36 @@ const storedRows: { [Type in ServerEventType]: [unknown, ...unknown[]] } = {
 			at: "2026-12-19T09:30:03.000Z",
 		},
 	],
+	"permissions.changed": [
+		{
+			type: "permissions.changed",
+			subject: "companion",
+			seq: 14,
+			at: "2026-12-20T09:30:00.000Z",
+		},
+		{
+			type: "permissions.changed",
+			subject: "7a1e3c9d-4f2b-4a68-b5d0-2c8e6f1a9b30",
+			seq: 15,
+			at: "2026-12-20T09:30:01.000Z",
+		},
+	],
+	"permission.request.changed": [
+		{
+			type: "permission.request.changed",
+			requestId: "3c9e7f1a-5b2d-4e80-9a16-7d4f2c8b0e51",
+			chatId: "8e2b4d6f-1a3c-4b79-8d05-6f9a1c3e5b72",
+			seq: 16,
+			at: "2026-12-20T09:30:02.000Z",
+		},
+		{
+			type: "permission.request.changed",
+			requestId: "3c9e7f1a-5b2d-4e80-9a16-7d4f2c8b0e51",
+			runId: "4a7c9e1b-3d5f-4a26-b8e0-1c3f5a7d9b24",
+			seq: 17,
+			at: "2026-12-20T09:30:03.000Z",
+		},
+	],
 };
 
 test("every event row ever stored still parses with today's schema", () => {

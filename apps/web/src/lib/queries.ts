@@ -5,6 +5,7 @@ import type {
 	ChatId,
 	ChatMessage,
 	EventOf,
+	PermissionSubject,
 	ProjectId,
 	RunId,
 	ServerEventType,
@@ -70,6 +71,28 @@ export const taskKeys = {
 	all: ["tasks"] as const,
 	detail: (id: TaskId) => ["tasks", "detail", id] as const,
 };
+
+export const permissionKeys = {
+	all: ["permissions"] as const,
+	subject: (subject: PermissionSubject) =>
+		["permissions", "subject", subject] as const,
+	requests: ["permissions", "requests"] as const,
+	waiting: ["permissions", "requests", "waiting"] as const,
+	ofChat: (id: ChatId) => ["permissions", "requests", "chat", id] as const,
+	ofRun: (id: RunId) => ["permissions", "requests", "run", id] as const,
+	decisions: ["permissions", "decisions"] as const,
+	decisionsOf: (filter: DecisionFilter) =>
+		["permissions", "decisions", filter] as const,
+};
+
+export interface DecisionFilter {
+	readonly subject?: PermissionSubject;
+	readonly chatId?: ChatId;
+	readonly runId?: RunId;
+	readonly outcome?: "allowed" | "denied" | "cancelled";
+	readonly decider?: "asked" | "auto";
+	readonly limit?: number;
+}
 
 export const projectQueries = {
 	list: () =>
@@ -232,6 +255,84 @@ export const taskQueries = {
 		}),
 };
 
+export const permissionQueries = {
+	subject: (subject: PermissionSubject) =>
+		queryOptions({
+			queryKey: permissionKeys.subject(subject),
+			queryFn: async () =>
+				await unwrap(
+					client.api.permissions.subjects[":subject"].$get({
+						param: { subject },
+					}),
+				),
+			retry: retryUnlessNotFound,
+		}),
+	/** Every request nobody answered yet, oldest first. */
+	waiting: () =>
+		queryOptions({
+			queryKey: permissionKeys.waiting,
+			queryFn: async () =>
+				(
+					await unwrap(
+						client.api.permissions.requests.$get({
+							query: { waiting: "true" },
+						}),
+					)
+				).requests,
+		}),
+	/** A chat's requests, newest first. */
+	ofChat: (chatId: ChatId) =>
+		queryOptions({
+			queryKey: permissionKeys.ofChat(chatId),
+			queryFn: async () =>
+				(
+					await unwrap(
+						client.api.permissions.requests.$get({ query: { chatId } }),
+					)
+				).requests,
+		}),
+	/** A run's requests, newest first. */
+	ofRun: (runId: RunId) =>
+		queryOptions({
+			queryKey: permissionKeys.ofRun(runId),
+			queryFn: async () =>
+				(
+					await unwrap(
+						client.api.permissions.requests.$get({ query: { runId } }),
+					)
+				).requests,
+		}),
+	decisions: (filter: DecisionFilter) =>
+		queryOptions({
+			queryKey: permissionKeys.decisionsOf(filter),
+			queryFn: async () =>
+				(
+					await unwrap(
+						client.api.permissions.decisions.$get({
+							query: {
+								...(filter.subject === undefined
+									? {}
+									: { subject: filter.subject }),
+								...(filter.chatId === undefined
+									? {}
+									: { chatId: filter.chatId }),
+								...(filter.runId === undefined ? {} : { runId: filter.runId }),
+								...(filter.outcome === undefined
+									? {}
+									: { outcome: filter.outcome }),
+								...(filter.decider === undefined
+									? {}
+									: { decider: filter.decider }),
+								...(filter.limit === undefined
+									? {}
+									: { limit: String(filter.limit) }),
+							},
+						}),
+					)
+				).decisions,
+		}),
+};
+
 export const staleAfter: {
 	[T in ServerEventType]: (event: EventOf<T>) => QueryKey[];
 } = {
@@ -251,14 +352,32 @@ export const staleAfter: {
 		boardKeys.all,
 		taskKeys.all,
 	],
-	"run.changed": (event) => [runKeys.list, runKeys.detail(event.runId)],
+	// A turn that ends or stops to ask has new decisions to show.
+	"run.changed": (event) => [
+		runKeys.list,
+		runKeys.detail(event.runId),
+		permissionKeys.decisions,
+	],
 	"run.part": () => [],
-	"chat.changed": (event) => [chatKeys.list, chatKeys.detail(event.chatId)],
+	"chat.changed": (event) => [
+		chatKeys.list,
+		chatKeys.detail(event.chatId),
+		permissionKeys.decisions,
+	],
 	"chat.part": () => [],
 	"board.changed": (event) => [boardKeys.list, boardKeys.detail(event.boardId)],
 	// A task shows on every board that links its project.
 	"tasks.synced": () => [boardKeys.all, taskKeys.all],
 	"task.assigned": (event) => [boardKeys.all, taskKeys.detail(event.taskId)],
+	// A level or a rule also changes what a waiting request's card says.
+	"permissions.changed": (event) => [
+		permissionKeys.subject(event.subject),
+		permissionKeys.decisions,
+	],
+	"permission.request.changed": () => [
+		permissionKeys.requests,
+		permissionKeys.decisions,
+	],
 };
 
 function staleFor(event: StoredEvent): QueryKey[] {

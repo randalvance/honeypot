@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import type { Database, Reader } from "../../db.ts";
 import type { ServerEvent } from "../../events.ts";
 import { agentGitEnv } from "../../git.ts";
@@ -10,6 +10,8 @@ import { emptyProfile, type MemoryNote } from "../agents/model.ts";
 import type { Agents } from "../agents/store.ts";
 import type { Boards } from "../boards/store.ts";
 import { boardTools } from "../boards/tools.ts";
+import { afterRestart, type RequestOwner } from "../permissions/model.ts";
+import type { GateScope, PermissionsStore } from "../permissions/store.ts";
 import {
 	type Project,
 	type RepoRef,
@@ -19,7 +21,11 @@ import {
 } from "../projects/model.ts";
 import type { Projects } from "../projects/store.ts";
 import { TranscriptPart } from "../runs/model.ts";
-import { createRuntime, type RuntimeConfig } from "../runs/runtime.ts";
+import {
+	type ChatTurn,
+	createRuntime,
+	type RuntimeConfig,
+} from "../runs/runtime.ts";
 import {
 	type Chat,
 	type ChatAgent,
@@ -44,13 +50,20 @@ export interface Chats {
 	get(id: ChatId): ChatDetail;
 	/** Creates a chat, appends the first user message and streaming assistant message, and starts the first turn. */
 	create(input: NewChat): ChatDetail;
-	/** Appends a follow-up user message and starts a resumed turn. Throws `conflict` if already running. */
+	/** Appends a follow-up user message and starts a resumed turn. Throws `conflict` if the chat is running or waiting. */
 	send(id: ChatId, input: SendChatMessage): ChatDetail;
-	/** Stops a running turn and marks its streaming message `stopped`. Throws `not_found` for a missing chat. */
+	/** Stops a running or waiting turn, marks its streaming message `stopped`, and withdraws its request. Throws `not_found` for a missing chat. */
 	stop(id: ChatId): Chat;
-	/** Deletes a chat and its messages. Idempotent. */
+	/** Deletes a chat and its messages, and withdraws its request. Idempotent. */
 	remove(id: ChatId): void;
-	/** Fails every chat a previous process left `running` and marks its streaming messages `stopped`. Idempotent. */
+	/** Carries a waiting chat's turn on once its request has an answer. Does nothing for any other chat. Idempotent. */
+	carryOn(id: ChatId): void;
+	/**
+	 * Settles every chat a previous process left unfinished. A chat that waits for an answer keeps waiting.
+	 * A chat whose answer the agent never got carries on and applies it once. A chat that was working fails
+	 * and its streaming message becomes `stopped`. The error says so when an allowed action was running,
+	 * because nobody knows whether it finished. Idempotent.
+	 */
 	recover(): void;
 	/** Aborts every live turn without writing and resolves once all in-flight turns settle. */
 	close(): Promise<void>;
@@ -63,12 +76,13 @@ export function createChats(deps: {
 	readonly projects: Projects;
 	readonly agents: Agents;
 	readonly boards: Boards;
+	readonly permissions: PermissionsStore;
 	readonly workspaceDir: string;
 	readonly skillsDir: string;
 	readonly hiddenDirs: readonly string[];
 	readonly runtime: RuntimeConfig;
 }): Chats {
-	const { db, projects, agents, boards } = deps;
+	const { db, projects, agents, boards, permissions } = deps;
 	const workspaceRoot = resolve(deps.workspaceDir);
 	const runtime = createRuntime(deps.runtime, {
 		skillsDir: deps.skillsDir,
@@ -158,13 +172,23 @@ export function createChats(deps: {
 		};
 	};
 
+	const ownerOf = (id: ChatId): RequestOwner => ({ kind: "chat", chatId: id });
+	const scopeOf = (chat: Chat): GateScope => ({
+		subject: chat.agent.kind === "agent" ? chat.agent.agentId : "companion",
+		agentName: chat.agent.kind === "agent" ? chat.agent.name : "Companion",
+		owner: ownerOf(chat.id),
+		ownerLabel: chat.title,
+		...(chat.projectId === undefined ? {} : { projectId: chat.projectId }),
+	});
+
 	const driveTurn = async (
 		chat: Chat,
 		messageId: ChatMessageId,
-		prompt: string,
+		input: TurnInput,
 		resumeSessionId: string | undefined,
 		signal: AbortSignal,
-	): Promise<void> => {
+	): Promise<"waiting" | undefined> => {
+		const scope = scopeOf(chat);
 		const chatDir = join(workspaceRoot, "chats", `chat-${chat.id}`);
 		const cwd = join(chatDir, "cwd");
 		const scratch = join(chatDir, "scratch");
@@ -214,7 +238,7 @@ export function createChats(deps: {
 			await mkdir(scratch, { recursive: true });
 		} catch (error) {
 			failTurn(error instanceof Error ? error.message : String(error));
-			return;
+			return undefined;
 		}
 
 		const end = await runtime.chat(
@@ -238,7 +262,8 @@ export function createChats(deps: {
 				systemPrompt: context.systemPrompt,
 				skills: context.skills,
 				mcpServers: context.mcpServers,
-				prompt,
+				...input,
+				permissions: permissions.gate(scope),
 				...(tools === undefined ? {} : { tools }),
 				onSessionId: (sessionId) => {
 					if (signal.aborted) return;
@@ -288,15 +313,39 @@ export function createChats(deps: {
 							],
 						};
 					});
+					if (part.kind === "tool_result") {
+						permissions.finished(scope.owner, part.callId);
+					}
 				},
 			},
 			signal,
 		);
 
 		if (signal.aborted) return;
+		if (end.kind === "waiting") {
+			// The request first: a stop between the two writes leaves a running chat with a waiting request, which `recover` reads as waiting.
+			permissions.ask(scope, end.call);
+			db.commit((tx) => {
+				const { changes } = tx
+					.update(chats)
+					.set({
+						status: "waiting",
+						claudeSessionId: end.sessionId,
+						updatedAt: new Date().toISOString(),
+					})
+					.where(and(eq(chats.id, chat.id), eq(chats.status, "running")))
+					.run();
+				return {
+					value: undefined,
+					events: changes > 0 ? changed(chat.id) : [],
+				};
+			});
+			return "waiting";
+		}
+		permissions.endTurn(scope.owner);
 		if (end.kind === "failed") {
 			failTurn(end.message, end.sessionId);
-			return;
+			return undefined;
 		}
 		db.commit((tx) => {
 			const now = new Date().toISOString();
@@ -323,33 +372,73 @@ export function createChats(deps: {
 				.run();
 			return { value: undefined, events: changes > 0 ? changed(chat.id) : [] };
 		});
+		return undefined;
 	};
 
 	const launchTurn = (
 		chat: Chat,
 		messageId: ChatMessageId,
-		prompt: string,
+		input: TurnInput,
 		resumeSessionId: string | undefined,
 	) => {
 		const controller = new AbortController();
-		const settled = driveTurn(
+		const settled: Promise<void> = driveTurn(
 			chat,
 			messageId,
-			prompt,
+			input,
 			resumeSessionId,
 			controller.signal,
 		)
 			.catch((error: unknown) => {
 				console.error(`chat ${chat.id} turn failed unexpectedly`, error);
+				return undefined;
 			})
-			.finally(() => {
+			.then((state) => {
 				if (live.get(chat.id)?.controller === controller) {
 					live.delete(chat.id);
 				}
 				inFlight.delete(settled);
+				// The answer can arrive before the chat says it waits.
+				if (state === "waiting") carryOn(chat.id);
 			});
 		live.set(chat.id, { controller, settled });
 		inFlight.add(settled);
+	};
+
+	/** The assistant message the turn was writing when it stopped to ask. */
+	const openMessage = (id: ChatId): ChatMessageId | undefined =>
+		db.read
+			.select({ id: chatMessages.id })
+			.from(chatMessages)
+			.where(
+				and(eq(chatMessages.chatId, id), eq(chatMessages.status, "streaming")),
+			)
+			.orderBy(desc(rowid))
+			.get()?.id;
+
+	const carryOn = (id: ChatId) => {
+		if (closing !== undefined || live.has(id)) return;
+		const row = db.read.select().from(chats).where(eq(chats.id, id)).get();
+		if (row?.status !== "waiting") return;
+		if (permissions.unsettled(ownerOf(id))?.kind === "waiting") return;
+		const messageId = openMessage(id);
+		const { claudeSessionId } = row;
+		if (messageId === undefined || claudeSessionId === null) return;
+		const resumed = db.commit((tx) => {
+			const { changes } = tx
+				.update(chats)
+				.set({ status: "running", updatedAt: new Date().toISOString() })
+				.where(and(eq(chats.id, id), eq(chats.status, "waiting")))
+				.run();
+			return { value: changes > 0, events: changes > 0 ? changed(id) : [] };
+		});
+		if (!resumed) return;
+		launchTurn(
+			toChat(requireChat(db.read, id)),
+			messageId,
+			{ afterRequest: {} },
+			claudeSessionId,
+		);
 	};
 
 	return {
@@ -444,7 +533,12 @@ export function createChats(deps: {
 				return { value: undefined, events: changed(id) };
 			});
 			const detail = get(id);
-			launchTurn(detail.chat, assistantMessageId, input.message, undefined);
+			launchTurn(
+				detail.chat,
+				assistantMessageId,
+				{ prompt: input.message },
+				undefined,
+			);
 			return detail;
 		},
 
@@ -458,6 +552,12 @@ export function createChats(deps: {
 					throw new ApiError({
 						code: "conflict",
 						message: "chat already has a running turn",
+					});
+				}
+				if (row.status === "waiting") {
+					throw new ApiError({
+						code: "conflict",
+						message: "the chat is waiting for your answer to a request",
 					});
 				}
 				const now = new Date().toISOString();
@@ -494,7 +594,7 @@ export function createChats(deps: {
 			launchTurn(
 				detail.chat,
 				assistantMessageId,
-				input.message,
+				{ prompt: input.message },
 				resumeSessionId,
 			);
 			return detail;
@@ -503,6 +603,7 @@ export function createChats(deps: {
 		stop(id) {
 			requireChat(db.read, id);
 			live.get(id)?.controller.abort();
+			permissions.withdraw(ownerOf(id), "The chat was stopped.");
 			db.commit((tx) => {
 				const now = new Date().toISOString();
 				tx.update(chatMessages)
@@ -517,7 +618,12 @@ export function createChats(deps: {
 				const { changes } = tx
 					.update(chats)
 					.set({ status: "idle", error: null, updatedAt: now })
-					.where(and(eq(chats.id, id), eq(chats.status, "running")))
+					.where(
+						and(
+							eq(chats.id, id),
+							inArray(chats.status, ["running", "waiting"]),
+						),
+					)
 					.run();
 				return { value: undefined, events: changes > 0 ? changed(id) : [] };
 			});
@@ -526,36 +632,79 @@ export function createChats(deps: {
 
 		remove(id) {
 			live.get(id)?.controller.abort();
+			permissions.withdraw(ownerOf(id), "The chat was deleted.");
 			db.commit((tx) => {
 				const { changes } = tx.delete(chats).where(eq(chats.id, id)).run();
 				return { value: undefined, events: changes > 0 ? changed(id) : [] };
 			});
 		},
 
+		carryOn,
+
 		recover() {
-			db.commit((tx) => {
-				const now = new Date().toISOString();
-				const ended = tx
-					.update(chats)
-					.set({
-						status: "failed",
-						error: "the server stopped during the turn",
-						updatedAt: now,
-					})
-					.where(eq(chats.status, "running"))
-					.returning({ id: chats.id })
-					.all();
-				if (ended.length > 0) {
+			const unfinished = db.read
+				.select()
+				.from(chats)
+				.where(inArray(chats.status, ["running", "waiting"]))
+				.all();
+			for (const row of unfinished) {
+				if (live.has(row.id)) continue;
+				if (row.status === "waiting") {
+					carryOn(row.id);
+					continue;
+				}
+				const unsettled = permissions.unsettled(ownerOf(row.id));
+				if (unsettled?.kind === "waiting") {
+					db.commit((tx) => {
+						tx.update(chats)
+							.set({ status: "waiting" })
+							.where(and(eq(chats.id, row.id), eq(chats.status, "running")))
+							.run();
+						return { value: undefined, events: changed(row.id) };
+					});
+					continue;
+				}
+				const messageId = openMessage(row.id);
+				if (
+					unsettled?.kind === "answered" &&
+					row.claudeSessionId !== null &&
+					messageId !== undefined
+				) {
+					launchTurn(
+						toChat(row),
+						messageId,
+						{ afterRequest: { prompt: afterRestart(unsettled.request) } },
+						row.claudeSessionId,
+					);
+					continue;
+				}
+				if (unsettled?.kind === "unknown") {
+					permissions.lostTrack(unsettled.request.id);
+				}
+				db.commit((tx) => {
 					tx.update(chatMessages)
 						.set({ status: "stopped" })
-						.where(eq(chatMessages.status, "streaming"))
+						.where(
+							and(
+								eq(chatMessages.chatId, row.id),
+								eq(chatMessages.status, "streaming"),
+							),
+						)
 						.run();
-				}
-				return {
-					value: undefined,
-					events: ended.flatMap(({ id }) => changed(id)),
-				};
-			});
+					tx.update(chats)
+						.set({
+							status: "failed",
+							error:
+								unsettled?.kind === "unknown"
+									? `the server stopped while an action you allowed was running: ${unsettled.request.action.target}. It is not known whether it finished`
+									: "the server stopped during the turn",
+							updatedAt: new Date().toISOString(),
+						})
+						.where(and(eq(chats.id, row.id), eq(chats.status, "running")))
+						.run();
+					return { value: undefined, events: changed(row.id) };
+				});
+			}
 		},
 
 		close() {
@@ -567,6 +716,8 @@ export function createChats(deps: {
 		},
 	};
 }
+
+type TurnInput = Pick<ChatTurn, "prompt"> | Pick<ChatTurn, "afterRequest">;
 
 /**
  * The folder a chat may read with Bash and git, or undefined for a GitHub repo and for a path with a character

@@ -49,6 +49,27 @@ export type {
 	SendChatMessage,
 } from "./modules/chat/model.ts";
 export type {
+	ActionKind,
+	AgentAction,
+	Answer,
+	DecidedBy,
+	Level,
+	LevelChange,
+	LevelRow,
+	NewRule,
+	PermissionDecision,
+	PermissionRequest,
+	PermissionRequestId,
+	PermissionRule,
+	PermissionRuleId,
+	PermissionSubject,
+	Permissions,
+	RequestOwner,
+	RequestState,
+	RuleChoice,
+	RuleScope,
+} from "./modules/permissions/model.ts";
+export type {
 	ContextEntry,
 	ContextId,
 	GitHubRepoRef,

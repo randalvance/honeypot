@@ -12,6 +12,7 @@ import { createSkillsLibrary } from "./modules/agents/skills.ts";
 import { createAgents } from "./modules/agents/store.ts";
 import { createBoards } from "./modules/boards/store.ts";
 import { createChats } from "./modules/chat/store.ts";
+import { createPermissions } from "./modules/permissions/store.ts";
 import { createGitHub, type GitHubConfig } from "./modules/projects/github.ts";
 import { createLocalRepos } from "./modules/projects/local.ts";
 import { createProjects } from "./modules/projects/store.ts";
@@ -59,11 +60,13 @@ export async function start(config: Config): Promise<RunningServer> {
 		config.workspaceDir,
 		checkoutDir,
 	].map((dir) => resolve(dir));
+	const permissions = createPermissions({ db, agents });
 	const runs = createRuns({
 		db,
 		projects,
 		agents,
 		boards,
+		permissions,
 		workspaceDir: config.workspaceDir,
 		serverUrl: config.github.serverUrl,
 		skillsDir: config.skillsDir,
@@ -75,13 +78,25 @@ export async function start(config: Config): Promise<RunningServer> {
 		projects,
 		agents,
 		boards,
+		permissions,
 		workspaceDir: config.workspaceDir,
 		skillsDir: config.skillsDir,
 		hiddenDirs,
 		runtime: config.runtime,
 	});
+	permissions.attach({
+		carryOn: (owner) =>
+			owner.kind === "chat"
+				? chats.carryOn(owner.chatId)
+				: runs.carryOn(owner.runId),
+		stop: (owner) => {
+			if (owner.kind === "chat") chats.stop(owner.chatId);
+			else runs.cancel(owner.runId);
+		},
+	});
 	const handle = getRequestListener(
-		createApp(db, projects, agents, library, runs, chats, boards).fetch,
+		createApp(db, projects, agents, library, runs, chats, boards, permissions)
+			.fetch,
 	);
 	const responses = new Set<ServerResponse>();
 	const http = createServer((req, res) => {

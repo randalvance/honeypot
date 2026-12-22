@@ -26,12 +26,22 @@ export const runs = sqliteTable(
 		agentId: text("agent_id").$type<AgentId>().notNull(),
 		agentName: text("agent_name").notNull(),
 		brief: text("brief").notNull(),
-		state: text("state").$type<RunState["kind"]>().notNull(),
+		state: text("state")
+			.$type<Exclude<RunState["kind"], "waiting">>()
+			.notNull(),
 		head: text("head"),
 		reason: text("reason"),
 		message: text("message"),
 		startedAt: text("started_at").notNull(),
 		endedAt: text("ended_at"),
+		/** The agent's session, once the runtime reports one. A run that waited resumes it. */
+		claudeSessionId: text("claude_session_id"),
+		/**
+		 * When the run stopped to wait for an answer to a permission request. The row's `state` stays `running`
+		 * meanwhile: a new state would change the `run_state_columns` check, and SQLite rebuilds a table to do that,
+		 * which deletes the run's parts through their foreign key.
+		 */
+		waitingSince: text("waiting_since"),
 	},
 	(t) => [
 		check(

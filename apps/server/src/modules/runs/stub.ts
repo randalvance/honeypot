@@ -1,15 +1,24 @@
-import { access, appendFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import {
+	access,
+	appendFile,
+	mkdir,
+	readFile,
+	writeFile,
+} from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { git } from "../../git.ts";
 import type { ChatId } from "../chat/model.ts";
+import type { FolderAccess } from "./access.ts";
 import type { RunId, TranscriptPart } from "./model.ts";
 import {
 	type AgentToolSet,
 	agentToolName,
 	type ChatTurnEnd,
+	type PermissionGate,
 	type RuntimeAdapter,
 	type SessionEnd,
+	type WaitingCall,
 } from "./runtime.ts";
 
 export function stubGateFile(gateDir: string, runId: RunId): string {
@@ -20,35 +29,289 @@ export function stubChatGateFile(gateDir: string, chatId: ChatId): string {
 	return join(gateDir, `chat-${chatId}.held`);
 }
 
+interface Step {
+	readonly tool: string;
+	readonly input: Record<string, unknown>;
+	readonly subagent: boolean;
+	run(): Promise<{ output: string; isError: boolean }>;
+	/** The call a session makes in this step's place when it makes the step again after a restart. */
+	readonly remade?: Step;
+}
+
+/** What a stub session keeps on disk, so that it resumes after the process is gone. */
+interface Cursor {
+	readonly script: string;
+	/** The step to make next. */
+	readonly next: number;
+	/** The id of the call the session stopped on. */
+	readonly waitingCallId?: string;
+	/** Counts calls, so each has its own id. */
+	readonly calls: number;
+}
+
+interface Stage {
+	/** `<runId>` or `chat-<chatId>`. Names the session's gate files. */
+	readonly id: string;
+	readonly cwd: string;
+	readonly scratch: string;
+	readonly access: FolderAccess;
+	readonly permissions: PermissionGate;
+	readonly tools?: AgentToolSet;
+	readonly onPart?: (part: TranscriptPart) => void;
+	readonly signal: AbortSignal;
+}
+
 /**
  * A run appends the brief to `README.md` and never runs git. A chat turn reports its folders and the Git repo that git finds from its working directory.
- * Each line `tool <name> <json>` in a brief or a prompt calls that Honeypot tool with that input. A brief `fail: <message>` ends the session failed after its edit.
+ * Each further line of the brief or prompt is one tool call, and every call passes the permission check first:
+ * `bash <command>`, `edit <path> <text>`, `read <path>`, `fetch <url>`, `mcp <server> <tool> <json>`, `tool <name> <json>` for a Honeypot tool,
+ * and `subagent bash <command>` for a call from a subagent. `bash hold <name>` is a command that runs until `<gateDir>/<id>-<name>.held` is deleted. `bash drift <command>` is a command the session makes with another input when it makes it again after a restart.
+ * A session that the check stops ends `waiting` and resumes from its scratch folder. While `<gateDir>/<id>.resume.held` exists, a resume waits before its first call.
+ * A brief `fail: <message>` ends the session failed after its calls.
  */
 export function createStubRuntime(config: {
 	readonly gateDir?: string;
 }): RuntimeAdapter {
-	return {
-		async run(session, signal): Promise<SessionEnd> {
-			const callId = `stub-${session.runId}`;
-			try {
-				session.onPart?.({
+	const hold = async (name: string, signal: AbortSignal, create: boolean) => {
+		if (config.gateDir === undefined) return;
+		const file = join(config.gateDir, name);
+		if (create) await writeFile(file, "");
+		while (await exists(file)) await delay(20, undefined, { signal });
+	};
+
+	const steps = (script: string, stage: Stage, first: Step[]): Step[] => [
+		...first,
+		...[...script.matchAll(/^(subagent )?(\w+) (.+)$/gm)].flatMap(
+			([, sub, verb = "", rest = ""]): Step[] => {
+				const subagent = sub !== undefined;
+				const [word = "", ...more] = rest.split(" ");
+				switch (verb) {
+					case "bash": {
+						const bash = (rest: string): Step => ({
+							tool: "Bash",
+							input: { command: rest },
+							subagent,
+							run: async () => {
+								const log = join(stage.scratch, "stub-commands.log");
+								await appendFile(log, `${rest}\n`);
+								if (word === "hold") {
+									await hold(
+										`${stage.id}-${more.join("-")}.held`,
+										stage.signal,
+										true,
+									);
+								}
+								const runs = (await readFile(log, "utf8"))
+									.split("\n")
+									.filter((line) => line === rest).length;
+								return {
+									output: `ran ${rest} (${runs} time${runs === 1 ? "" : "s"})`,
+									isError: false,
+								};
+							},
+						});
+						return [
+							word === "drift"
+								? { ...bash(rest), remade: bash(`${rest} --changed`) }
+								: bash(rest),
+						];
+					}
+					case "edit": {
+						const path = join(stage.cwd, word);
+						return [
+							{
+								tool: "Write",
+								input: { file_path: path, content: more.join(" ") },
+								subagent,
+								run: async () => {
+									await mkdir(dirname(path), { recursive: true });
+									await writeFile(path, `${more.join(" ")}\n`);
+									return { output: `Wrote ${word}`, isError: false };
+								},
+							},
+						];
+					}
+					case "read":
+						return [
+							{
+								tool: "Read",
+								input: { file_path: word },
+								subagent,
+								run: async () => ({
+									output: await readFile(join(stage.cwd, word), "utf8"),
+									isError: false,
+								}),
+							},
+						];
+					case "fetch":
+						return [
+							{
+								tool: "WebFetch",
+								input: { url: word },
+								subagent,
+								run: async () => ({ output: "fetched", isError: false }),
+							},
+						];
+					case "mcp": {
+						const [tool = "", ...json] = more;
+						return [
+							{
+								tool: `mcp__${word}__${tool}`,
+								input: JSON.parse(json.join(" ") || "{}"),
+								subagent,
+								run: async () => ({
+									output: `called ${word} ${tool}`,
+									isError: false,
+								}),
+							},
+						];
+					}
+					case "tool": {
+						const input = JSON.parse(more.join(" ") || "{}") as Record<
+							string,
+							unknown
+						>;
+						const offered = stage.tools?.tools.find(
+							(entry) => entry.name === word,
+						);
+						return [
+							{
+								tool: agentToolName({ name: word }),
+								input,
+								subagent,
+								run: async () =>
+									offered
+										? await offered.call(input)
+										: {
+												output: `no tool ${word} in this session`,
+												isError: true,
+											},
+							},
+						];
+					}
+					default:
+						return [];
+				}
+			},
+		),
+	];
+
+	const cursorFile = (stage: Stage) => join(stage.scratch, "stub-session.json");
+	const save = async (stage: Stage, cursor: Cursor) => {
+		await mkdir(stage.scratch, { recursive: true });
+		await writeFile(cursorFile(stage), JSON.stringify(cursor));
+	};
+	const load = async (stage: Stage): Promise<Cursor> =>
+		JSON.parse(await readFile(cursorFile(stage), "utf8")) as Cursor;
+
+	/**
+	 * Makes the script's calls from the cursor on. `remake` is how a real agent carries on after a restart:
+	 * it makes the waiting call again under a new id.
+	 */
+	const play = async (
+		stage: Stage,
+		plan: Step[],
+		start: Cursor,
+		remake: boolean,
+	): Promise<WaitingCall | undefined> => {
+		let cursor = start;
+		for (let index = cursor.next; index < plan.length; index++) {
+			const planned = plan[index] as Step;
+			const step = remake ? (planned.remade ?? planned) : planned;
+			const resumed = cursor.waitingCallId !== undefined && !remake;
+			const callId =
+				cursor.waitingCallId !== undefined && !remake
+					? cursor.waitingCallId
+					: cursor.calls === 0
+						? `stub-${stage.id}`
+						: `stub-${stage.id}-${cursor.calls}`;
+			if (!resumed) {
+				stage.onPart?.({
 					kind: "tool_call",
 					callId,
-					name: "Edit",
-					input: { file_path: "README.md", brief: session.brief },
+					name: step.tool,
+					input: step.input,
 				});
-				await appendFile(join(session.cwd, "README.md"), `${session.brief}\n`);
-				session.onPart?.({
-					kind: "tool_result",
+			}
+			const verdict = stage.permissions.check({
+				callId,
+				tool: step.tool,
+				input: step.input,
+				subagent: step.subagent,
+				cwd: stage.cwd,
+				access: stage.access,
+			});
+			if (verdict.kind === "ask") {
+				await save(stage, {
+					...cursor,
+					next: index,
+					waitingCallId: callId,
+					calls: resumed ? cursor.calls : cursor.calls + 1,
+				});
+				return {
 					callId,
-					output: "Updated README.md",
-					isError: false,
-				});
-				await callTools(session.brief, session.tools, callId, session.onPart);
+					tool: step.tool,
+					input: step.input,
+					cwd: stage.cwd,
+					access: stage.access,
+				};
+			}
+			cursor = {
+				script: cursor.script,
+				next: index + 1,
+				calls: resumed ? cursor.calls : cursor.calls + 1,
+			};
+			await save(stage, cursor);
+			remake = false;
+			const result =
+				verdict.kind === "deny"
+					? { output: verdict.message, isError: true }
+					: await step.run();
+			stage.onPart?.({ kind: "tool_result", callId, ...result });
+		}
+		return undefined;
+	};
+
+	return {
+		async run(session, signal): Promise<SessionEnd> {
+			const sessionId = `stub-session-${session.runId}`;
+			const stage: Stage = {
+				id: session.runId,
+				cwd: session.cwd,
+				scratch: session.scratch,
+				access: session.access,
+				permissions: session.permissions,
+				...(session.tools === undefined ? {} : { tools: session.tools }),
+				...(session.onPart === undefined ? {} : { onPart: session.onPart }),
+				signal,
+			};
+			let brief = session.brief;
+			try {
+				session.onSessionId?.(sessionId);
+				let cursor: Cursor = { script: session.brief, next: 0, calls: 0 };
+				if (session.resume !== undefined) {
+					await hold(`${stage.id}.resume.held`, signal, false);
+					cursor = await load(stage);
+					brief = cursor.script;
+				}
+				const editReadme: Step = {
+					tool: "Edit",
+					input: { file_path: "README.md", brief },
+					subagent: false,
+					run: async () => {
+						await appendFile(join(session.cwd, "README.md"), `${brief}\n`);
+						return { output: "Updated README.md", isError: false };
+					},
+				};
+				const waiting = await play(
+					stage,
+					steps(brief, stage, [editReadme]),
+					cursor,
+					session.resume?.prompt !== undefined,
+				);
+				if (waiting) return { kind: "waiting", sessionId, call: waiting };
 				if (config.gateDir !== undefined) {
-					const gate = stubGateFile(config.gateDir, session.runId);
-					await writeFile(gate, "");
-					while (await exists(gate)) await delay(20, undefined, { signal });
+					await hold(`${session.runId}.held`, signal, true);
 				}
 			} catch (error) {
 				return {
@@ -56,52 +319,72 @@ export function createStubRuntime(config: {
 					message: error instanceof Error ? error.message : String(error),
 				};
 			}
-			const failure = /^fail:\s*(.+)/.exec(session.brief);
+			const failure = /^fail:\s*(.+)/.exec(brief);
 			if (failure?.[1] !== undefined) {
 				return { kind: "failed", message: failure[1] };
 			}
 			session.onPart?.({
 				kind: "text",
-				text: `Updated README.md with: ${session.brief}`,
+				text: `Updated README.md with: ${brief}`,
 			});
 			return { kind: "finished" };
 		},
 
 		async chat(turn, signal): Promise<ChatTurnEnd> {
 			const sessionId = `stub-session-${turn.chatId}`;
+			const stage: Stage = {
+				id: `chat-${turn.chatId}`,
+				cwd: turn.cwd,
+				scratch: turn.scratch,
+				access: turn.access,
+				permissions: turn.permissions,
+				...(turn.tools === undefined ? {} : { tools: turn.tools }),
+				...(turn.onPart === undefined ? {} : { onPart: turn.onPart }),
+				signal,
+			};
+			let prompt = turn.prompt ?? "";
 			try {
 				turn.onSessionId?.(sessionId);
-				turn.onPart?.({
-					kind: "reasoning",
-					text: `Planning response for: ${turn.prompt}`,
-				});
-				const callId = `call-${turn.chatId}-${Date.now()}`;
-				turn.onPart?.({
-					kind: "tool_call",
-					callId,
-					name: "Read",
+				let cursor: Cursor = { script: prompt, next: 0, calls: Date.now() };
+				if (turn.prompt === undefined) {
+					await hold(`${stage.id}.resume.held`, signal, false);
+					cursor = await load(stage);
+					prompt = cursor.script;
+				} else {
+					turn.onPart?.({
+						kind: "reasoning",
+						text: `Planning response for: ${prompt}`,
+					});
+				}
+				const look: Step = {
+					tool: "Read",
 					input: {
 						cwd: turn.cwd,
 						access: turn.access,
 						...(turn.repoPath === undefined ? {} : { repoPath: turn.repoPath }),
 					},
-				});
-				const enclosingRepo = await git(
-					turn.cwd,
-					["rev-parse", "--show-toplevel"],
-					{ env: turn.gitEnv, signal },
-				).catch(() => undefined);
-				turn.onPart?.({
-					kind: "tool_result",
-					callId,
-					output: `Workspace ready at ${turn.cwd}, ${enclosingRepo === undefined ? "outside any Git repo" : `inside the Git repo ${enclosingRepo}`}`,
-					isError: false,
-				});
-				await callTools(turn.prompt, turn.tools, callId, turn.onPart);
+					subagent: false,
+					run: async () => {
+						const enclosingRepo = await git(
+							turn.cwd,
+							["rev-parse", "--show-toplevel"],
+							{ env: turn.gitEnv, signal },
+						).catch(() => undefined);
+						return {
+							output: `Workspace ready at ${turn.cwd}, ${enclosingRepo === undefined ? "outside any Git repo" : `inside the Git repo ${enclosingRepo}`}`,
+							isError: false,
+						};
+					},
+				};
+				const waiting = await play(
+					stage,
+					steps(prompt, stage, [look]),
+					cursor,
+					turn.afterRequest?.prompt !== undefined,
+				);
+				if (waiting) return { kind: "waiting", sessionId, call: waiting };
 				if (config.gateDir !== undefined) {
-					const gate = stubChatGateFile(config.gateDir, turn.chatId);
-					await writeFile(gate, "");
-					while (await exists(gate)) await delay(20, undefined, { signal });
+					await hold(`chat-${turn.chatId}.held`, signal, true);
 				}
 			} catch (error) {
 				return {
@@ -110,43 +393,19 @@ export function createStubRuntime(config: {
 					sessionId,
 				};
 			}
-			const failure = /^fail:\s*(.+)/.exec(turn.prompt);
+			const failure = /^fail:\s*(.+)/.exec(prompt);
 			if (failure?.[1] !== undefined) {
 				return { kind: "failed", message: failure[1], sessionId };
 			}
 			turn.onPart?.({
 				kind: "text",
 				text: turn.resumeSessionId
-					? `Resumed (${turn.resumeSessionId}): ${turn.prompt}`
-					: `Echo: ${turn.prompt}`,
+					? `Resumed (${turn.resumeSessionId}): ${prompt}`
+					: `Echo: ${prompt}`,
 			});
 			return { kind: "finished", sessionId };
 		},
 	};
-}
-
-async function callTools(
-	text: string,
-	set: AgentToolSet | undefined,
-	callPrefix: string,
-	onPart: ((part: TranscriptPart) => void) | undefined,
-): Promise<void> {
-	const lines = [...text.matchAll(/^tool (\w+) (\{.*\})$/gm)];
-	for (const [index, [, name = "", json = "{}"]] of lines.entries()) {
-		const callId = `${callPrefix}-tool-${index}`;
-		const input = JSON.parse(json) as Record<string, unknown>;
-		onPart?.({
-			kind: "tool_call",
-			callId,
-			name: agentToolName({ name }),
-			input,
-		});
-		const offered = set?.tools.find((entry) => entry.name === name);
-		const result = offered
-			? await offered.call(input)
-			: { output: `no tool ${name} in this session`, isError: true };
-		onPart?.({ kind: "tool_result", callId, ...result });
-	}
 }
 
 async function exists(path: string): Promise<boolean> {

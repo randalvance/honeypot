@@ -38,9 +38,13 @@ export interface StoredTranscriptPart {
 	readonly at: string;
 }
 
-/** A run starts `running` and ends `succeeded` or `failed` once. An ended run never changes. */
+/**
+ * A run starts `running` and ends `succeeded` or `failed` once. An ended run never changes.
+ * Between the two it is `waiting` while a permission request of its agent has no answer.
+ */
 export type RunState =
 	| { readonly kind: "running" }
+	| { readonly kind: "waiting"; readonly since: string }
 	| {
 			readonly kind: "succeeded";
 			/** The run branch's tip after the runtime's commit. */

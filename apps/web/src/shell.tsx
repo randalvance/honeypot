@@ -1,6 +1,8 @@
 import type { StreamStatus } from "@honeypot/server/events";
 import { Badge, Button } from "@primepaw/ui";
+import { useQuery } from "@tanstack/react-query";
 import { NavLink, Outlet } from "react-router";
+import { permissionQueries } from "@/lib/queries";
 import { useStreamStatus } from "@/lib/server-events";
 import { sections } from "@/sections";
 
@@ -12,6 +14,7 @@ const statusLabel: Record<StreamStatus, string> = {
 
 export function Shell() {
 	const status = useStreamStatus();
+	const waiting = useQuery(permissionQueries.waiting()).data?.length ?? 0;
 	return (
 		<div className="flex min-h-svh">
 			<aside className="flex w-56 flex-col gap-4 border-r p-3">
@@ -24,7 +27,17 @@ export function Shell() {
 							variant="ghost"
 							className="justify-start aria-[current=page]:bg-muted"
 						>
-							<NavLink to={path}>{label}</NavLink>
+							<NavLink to={path}>
+								{label}
+								{path === "inbox" && waiting > 0 && (
+									<Badge
+										className="ml-auto"
+										aria-label={`${waiting} waiting for you`}
+									>
+										{waiting}
+									</Badge>
+								)}
+							</NavLink>
 						</Button>
 					))}
 				</nav>

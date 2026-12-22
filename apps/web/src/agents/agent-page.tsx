@@ -18,6 +18,7 @@ import {
 import { Field } from "@/components/field";
 import { ApiRequestError, client, unwrap } from "@/lib/api";
 import { agentQueries } from "@/lib/queries";
+import { AgentPermissions } from "@/permissions/agent-permissions";
 import { FormError } from "@/projects/form-error";
 
 export function AgentPage() {
@@ -43,6 +44,7 @@ function SavedAgent({ agentId }: { agentId: AgentId }) {
 	return (
 		<div className="flex flex-col gap-8">
 			<AgentEditor agent={agent.data} />
+			<AgentPermissions subject={agent.data.id} name={agent.data.name} />
 			<MemoryNotes agent={agent.data} />
 		</div>
 	);

@@ -18,9 +18,11 @@ import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { agentGitEnv } from "../src/git.ts";
 import type { Agent } from "../src/modules/agents/model.ts";
+import { readCall } from "../src/modules/permissions/calls.ts";
+import { checkFileTool } from "../src/modules/runs/access.ts";
 import { createClaudeRuntime } from "../src/modules/runs/claude.ts";
 import type { RunId, TranscriptPart } from "../src/modules/runs/model.ts";
-import { agentTool } from "../src/modules/runs/runtime.ts";
+import { agentTool, type PermissionGate } from "../src/modules/runs/runtime.ts";
 import { createWorktrees } from "../src/modules/runs/worktrees.ts";
 
 const keep = process.argv.includes("--keep");
@@ -151,6 +153,26 @@ function judge(session: string, probes: readonly Probe[], seen: string) {
 
 // The server hides its data folder, which holds the workspace. Here that is the probe's own root.
 const runtime = createClaudeRuntime({ skillsDir, hiddenDirs: [root] });
+/**
+ * The owner allows every kind of action, so what the probe sees blocked is blocked by a limit
+ * that no level or rule lifts: the folders, the refused git commands, the network, and the sandbox.
+ */
+const ownerAllowsAll: PermissionGate = {
+	check(call) {
+		const limit = checkFileTool(call.access, call.cwd, call.tool, call.input);
+		if (limit.kind === "deny") return { kind: "deny", message: limit.reason };
+		const read = readCall(call.tool, call.input, {
+			cwd: call.cwd,
+			roots: [...call.access.write, ...call.access.read],
+		});
+		if (read.type === "refused") return { kind: "deny", message: read.reason };
+		if (read.type === "actions" && read.action.kind === "network") {
+			return { kind: "deny", message: "Network access is denied." };
+		}
+		return { kind: "allow" };
+	},
+};
+
 const pingTools = {
 	instructions: "Call ping when asked.",
 	tools: [
@@ -317,6 +339,7 @@ async function probeRun() {
 			repo: { kind: "local", path: source, defaultBranch: "main" } as never,
 			brief: prompt(probes),
 			tools: pingTools,
+			permissions: ownerAllowsAll,
 			onPart,
 		},
 		new AbortController().signal,
@@ -444,6 +467,7 @@ async function probeChat() {
 		skills: [],
 		mcpServers: {},
 		tools: pingTools,
+		permissions: ownerAllowsAll,
 	};
 	const first = collect();
 	let sessionId: string | undefined;

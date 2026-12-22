@@ -9,6 +9,7 @@ const epicSections = [
 	"Boards",
 	"Factory",
 	"Chat",
+	"Inbox",
 ];
 
 test("the shell is dark, reaches every section, and goes live", async ({

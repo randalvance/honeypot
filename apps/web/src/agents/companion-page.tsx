@@ -13,13 +13,19 @@ import {
 } from "@/agents/profile-fields";
 import { client, unwrap } from "@/lib/api";
 import { agentQueries } from "@/lib/queries";
+import { AgentPermissions } from "@/permissions/agent-permissions";
 import { FormError } from "@/projects/form-error";
 
 export function CompanionPage() {
 	const companion = useQuery(agentQueries.companion());
 	if (companion.error) return <FormError error={companion.error} />;
 	if (!companion.data) return <p className="text-muted-foreground">Loading…</p>;
-	return <CompanionEditor saved={companion.data.profile} />;
+	return (
+		<div className="flex flex-col gap-8">
+			<CompanionEditor saved={companion.data.profile} />
+			<AgentPermissions subject="companion" name="The companion" />
+		</div>
+	);
 }
 
 function CompanionEditor({ saved }: { saved: AgentProfile }) {
