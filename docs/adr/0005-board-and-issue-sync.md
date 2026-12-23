@@ -1,6 +1,6 @@
 # ADR 0005: Boards show tasks that an issue sync copies from GitHub, one way
 
-- Status: accepted
+- Status: accepted. [ADR 0008](0008-factory-pickup.md) changes one part: a factory that is on starts a run for an assigned ticket in ready.
 - Date: 2026-12-19
 - Epic: [#8 Board: tasks and GitHub sync](https://github.com/randalvance/honeypot/issues/8)
 

@@ -31,6 +31,8 @@ An agent reaches only its own folders. A chat writes its own working folder and 
 
 Inside those limits, an agent asks before it acts. Each agent, and the companion, has a level for each kind of action: Allow, Ask, or Deny. Reading files, the board tools, and git commits start at Allow. Editing files, running commands, and tools of an MCP server start at Ask. The network is always Deny. When an agent asks, its chat or run shows the action and waits for you, and the Inbox lists every request that waits. You can allow it once, always allow it with a rule you see before it is saved, deny it, deny it with a note the agent reads, or stop the task. A request waits as long as it takes, a restart of Honeypot included, and the work carries on when you answer. Set the levels and rules on an agent's page, under Permissions. [ADR 0007](docs/adr/0007-agent-permissions.md) says how it works.
 
+A board can have a factory, which starts work without a command. While its switch is on, the factory starts a run for each task on the board that you assigned to an agent, whose issue is open, and that sits in the ready column. It runs at most one task at a time, and all factories together at most two. Both limits are settings, and a run that waits for you counts. A finished task shows its branch. A run that fails, or that a restart interrupts, leaves its task blocked until you press Retry. Issue syncs stay manual. The Factory section shows each factory's queue and tasks, and runs you start by hand are under Runs. [ADR 0008](docs/adr/0008-factory-pickup.md) says how pickup works.
+
 | Command | What it runs |
 | --- | --- |
 | `pnpm lint` | Biome lint and format check |

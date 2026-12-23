@@ -8,15 +8,15 @@ web
 
 ## Users
 
-One developer, working solo, running their own dark factory against their own GitHub repos. They issue a command, go back to other work, and check in on long runs between tasks. No second audience is confirmed: nobody who did not issue the command looks at the board or the factory view.
+One developer, working solo, running their own dark factory against their own GitHub repos. They assign tasks to agents or issue a command, go back to other work, and check in on long runs between tasks. No second audience is confirmed: nobody else looks at the board or the factory.
 
 ## Product Purpose
 
-Honeypot is an agentic software factory. The developer gives the companion a task. The companion picks a spellbook for it, and a formation of agents does the work, handing it from station to station until the run reaches done or fails. Success is a task turning into committed, reviewed software work with the human only commanding at the start and reviewing at the end.
+Honeypot is an agentic software factory. The developer gives the companion a task, or assigns a ready task to an agent and lets the board's factory start it. The companion picks a playbook for a task, and agents do the work through a workflow, handing it from step to step until the run reaches done or fails. Success is a task turning into committed, reviewed software work with the human only deciding at the start and reviewing at the end.
 
 ## Positioning
 
-One door, the companion. The human only ever talks to the companion. Spellbooks, formations, agents, runs and handoffs are all visible, and configurable, but never operated by hand mid-run. Every other surface observes or prepares; the command panel acts.
+Two doors, both a person's decision. A person commands through the companion, or assigns a task to an agent on a board whose factory is on. Nothing else starts work: issue text never does. Playbooks, workflows, agents, runs and handoffs are all visible, and configurable, but never operated by hand mid-run.
 
 ## Operating Context
 
@@ -29,19 +29,19 @@ One door, the companion. The human only ever talks to the companion. Spellbooks,
 
 ## Capabilities and Constraints
 
-- Vocabulary is fixed by docs/domain.md and used verbatim: dark factory, companion, agent, agent profile, project, artifact, context, task, spellbook, formation, station, outcome, transition, run, handoff, board, factory view. No synonyms in UI copy.
-- Rules the model enforces, and the UI must show where they bind: a project has at least one repo; a formation's entry station and every transition endpoint exist; every station has an outgoing transition and is reachable from the entry; at most one transition per station and outcome; a spellbook has a brief for every station in its formation; a run is at one station at a time and moves only along defined transitions.
-- Task statuses: backlog, ready, in_progress, in_review, done. Run states: running at a station, succeeded, failed with a reason.
+- Vocabulary is fixed by docs/domain.md and used verbatim: dark factory, companion, agent, agent profile, project, artifact, context, task, playbook, workflow, step, outcome, transition, run, handoff, board, factory, pickup, queue. No synonyms in UI copy.
+- Rules the model enforces, and the UI must show where they bind: a project has at least one repo; a workflow's entry step and every transition endpoint exist; every step has an outgoing transition and is reachable from the entry; at most one transition per step and outcome; a playbook has a brief for every step in its workflow; a run is at one step at a time and moves only along defined transitions; a factory starts a run only for a task a person assigned, whose issue is open and in ready, and only below its run limits.
+- Task statuses: backlog, ready, in_progress, in_review, done. Run states: running at a step, waiting on the owner, succeeded, failed with a reason.
 - Local and single-user: no accounts, no sharing, no tenancy. The UI never implies multi-user features.
 - Dark only: no light theme is planned.
-- Undecided: a maximum number of station visits per run appears in the prototypes (12) but is not in the domain model yet.
+- Undecided: a maximum number of step visits per run appears in the prototypes (12) but is not in the domain model yet.
 
 ## Brand Commitments
 
-- Name: Honeypot. The product's own metaphor (companion, agents, spellbooks, formations) is the voice, used plainly, without irony.
+- Name: Honeypot. The product's own metaphor (companion, agents, playbooks, workflows, factories) is the voice, used plainly, without irony.
 - Design system: Primepaw (design-system/README.md, published at https://claude.ai/artifact/5H2XcnffC5FCoSaVbk7TEF) is binding for every surface: its components in libs/ui, its tokens, and its themes.
 - Design goes to the prototype under apps/prototype first, then is applied to the real app under apps/web. Design critique runs against the prototype.
-- Open: the design system and the prototype call the product Primepaw and use their own words (workspace, thread, factory, Triage). Which name and which words the product uses is undecided.
+- Open: the design system and the prototype call the product Primepaw and use their own words (workspace, thread, Triage). Which name and which words the product uses is undecided.
 
 ## Evidence on Hand
 
@@ -53,7 +53,7 @@ One door, the companion. The human only ever talks to the companion. Spellbooks,
 
 ## Product Principles
 
-1. One door. The human commands through the companion; every other surface observes or prepares, and never offers a hand-operated shortcut around the companion.
+1. A person decides what work starts. Work starts from a command to the companion or from a person's assignment that a factory picks up; every other surface observes or prepares, and nothing a person did not decide, such as an issue's text, starts work.
 2. Every state is an event. What a screen shows must be reconstructible from the event log, so screens show sequence numbers, times and handoffs rather than inferred summaries.
 3. The vocabulary is the interface. Domain words appear verbatim, and each rule is shown at the place it binds, as the rule itself.
 4. Isolation is visible. Worktrees, branches and per-run artifacts are shown, not hidden, because they are what makes parallel runs safe.

@@ -34,7 +34,7 @@ Honeypot is an agentic software factory. Work arrives as GitHub issues labeled `
 - Every story is a test. It renders, runs its `play` function, and passes axe in each of the five themes. When axe fails, fix the component, the story, or the theme token. Do not switch the rule off.
 - `apps/prototype` is for design only. It mocks every piece of data in `apps/prototype/src/data/` and never calls the server or a real service. Design a new screen there first, then build it in `apps/web`. Add each new prototype route to `apps/prototype/e2e/pages.a11y.spec.ts`.
 - `design-system/` mirrors the published Design System artifact. Do not edit its `components/bundle.js`, `components/bundle.css`, `components/index.d.ts`, `components/lib/`, `tokens.css`, or the theme colors and radii in `tokens.json`. After you change a component or a theme, run `pnpm design-system` and commit the output. CI fails when the committed files differ from a fresh build. Publish with the `design-sync` skill.
-- The design system, the library, and the prototype use the name Primepaw and the prototype's own words, such as workspace, thread, and factory. Those words are not domain terms. `docs/domain.md` still names everything in `apps/server` and `apps/web`.
+- The design system, the library, and the prototype use the name Primepaw and the prototype's own words, such as workspace and thread. Those words are not domain terms. `docs/domain.md` still names everything in `apps/server` and `apps/web`.
 - In `libs/ui`, `tsc` is TypeScript 7 and the `typescript` package is TypeScript 6, because Storybook and `libs/ui/design-system/write-types.mjs` need the compiler's JavaScript API. Keep both entries in its `package.json`.
 
 ## Tests
