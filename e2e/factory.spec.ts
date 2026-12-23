@@ -131,7 +131,9 @@ test("a person makes a factory, assigns a ready task, and the factory runs it to
 	);
 	await pane.getByRole("link", { name: "Open the run" }).click();
 	await expect(page).toHaveURL(new RegExp(`/runs/${run.id}$`));
-	await expect(page.locator("main header")).toContainText("succeeded");
+	await expect(
+		page.locator("main header").filter({ hasText: "succeeded" }),
+	).toBeVisible();
 
 	await page.goto("/factory");
 	const card = page.getByRole("article", { name: "Launch" });
