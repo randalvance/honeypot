@@ -174,7 +174,7 @@ export function subjectName(
 export function ownerHref(owner: PermissionRequest["owner"]): string {
 	return owner.kind === "chat"
 		? `/chat/${owner.chatId}`
-		: `/factory/${owner.runId}`;
+		: `/runs/${owner.runId}`;
 }
 
 export function permissionsHref(subject: PermissionSubject): string {

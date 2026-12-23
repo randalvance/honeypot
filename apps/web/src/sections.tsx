@@ -5,10 +5,12 @@ import { CompanionPage } from "@/agents/companion-page";
 import { BoardPage } from "@/boards/board-page";
 import { BoardsPage } from "@/boards/boards-page";
 import { ChatNew, ChatPage, ChatThread } from "@/chat/chat-page";
-import { FactoryIndex, FactoryPage, RunDetail } from "@/factory/factory-page";
+import { FactoryListPage } from "@/factory/factory-list-page";
+import { FactoryPage } from "@/factory/factory-page";
 import { InboxPage, PermissionHistoryPage } from "@/permissions/inbox-page";
 import { ProjectPage } from "@/projects/project-page";
 import { ProjectsPage } from "@/projects/projects-page";
+import { RunDetail, RunsIndex, RunsPage } from "@/runs/runs-page";
 
 export const sections = [
 	{ path: "projects", label: "Projects" },
@@ -17,6 +19,7 @@ export const sections = [
 	{ path: "playbooks", label: "Playbooks" },
 	{ path: "boards", label: "Boards" },
 	{ path: "factory", label: "Factory" },
+	{ path: "runs", label: "Runs" },
 	{ path: "chat", label: "Chat" },
 	{ path: "inbox", label: "Inbox" },
 ] as const;
@@ -45,10 +48,16 @@ const sectionPages: Partial<Record<SectionPath, RouteObject[]>> = {
 		{ path: ":boardId/tasks/:taskId", element: <BoardPage /> },
 	],
 	factory: [
+		{ index: true, element: <FactoryListPage /> },
+		{ path: ":factoryId", element: <FactoryPage /> },
+		{ path: ":factoryId/tasks/:taskId", element: <FactoryPage /> },
+		{ path: ":factoryId/settings", element: <FactoryPage settings /> },
+	],
+	runs: [
 		{
-			element: <FactoryPage />,
+			element: <RunsPage />,
 			children: [
-				{ index: true, element: <FactoryIndex /> },
+				{ index: true, element: <RunsIndex /> },
 				{ path: ":runId", element: <RunDetail /> },
 			],
 		},

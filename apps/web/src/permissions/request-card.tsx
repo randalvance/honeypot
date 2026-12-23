@@ -284,7 +284,7 @@ export function RequestCard({
 						to={
 							request.owner.kind === "chat"
 								? `/chat/${request.owner.chatId}`
-								: `/factory/${request.owner.runId}`
+								: `/runs/${request.owner.runId}`
 						}
 						className="ml-auto text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
 					>
