@@ -369,11 +369,14 @@ test("every row stored before boards existed is still there after the upgrade, a
 	expect({
 		...after,
 		runs: after.runs?.map((row) => {
-			const { claude_session_id, waiting_since, ...rest } = row as Record<
-				string,
-				unknown
-			>;
-			expect([claude_session_id, waiting_since]).toEqual([null, null]);
+			const { claude_session_id, waiting_since, task_id, factory_id, ...rest } =
+				row as Record<string, unknown>;
+			expect([claude_session_id, waiting_since, task_id, factory_id]).toEqual([
+				null,
+				null,
+				null,
+				null,
+			]);
 			return rest;
 		}),
 		project_repos: after.project_repos?.map((row) => {
@@ -597,11 +600,14 @@ test("every row stored before permissions existed is still there after the upgra
 	expect({
 		...after,
 		runs: after.runs?.map((row) => {
-			const { claude_session_id, waiting_since, ...rest } = row as Record<
-				string,
-				unknown
-			>;
-			expect([claude_session_id, waiting_since]).toEqual([null, null]);
+			const { claude_session_id, waiting_since, task_id, factory_id, ...rest } =
+				row as Record<string, unknown>;
+			expect([claude_session_id, waiting_since, task_id, factory_id]).toEqual([
+				null,
+				null,
+				null,
+				null,
+			]);
 			return rest;
 		}),
 		// The start itself appends server.started.
@@ -651,5 +657,249 @@ test("every row stored before permissions existed is still there after the upgra
 		expect((await waiting.json()).requests).toMatchObject([
 			{ subject: agentId, action: { kind: "command", target: "make test" } },
 		]);
+	});
+});
+
+test("every row in every table stored before factories existed is still there after the upgrade, and an old board's assigned task starts from its new factory", async () => {
+	const github = await startGitHubStub({
+		"acme/api": { defaultBranch: "main" },
+	});
+	onTestFinished(() => github.close());
+	const dbPath = tempDbPath();
+	const ids = {
+		project: randomUUID(),
+		agent: randomUUID(),
+		run: randomUUID(),
+		failedRun: randomUUID(),
+		chat: randomUUID(),
+		board: randomUUID(),
+		task: randomUUID(),
+		request: randomUUID(),
+	};
+	const at = "2026-12-21T10:00:00.000Z";
+	const old = databaseAt(dbPath, "0011_permissions");
+	const insert = (sql: string, ...values: unknown[]) =>
+		old.prepare(sql).run(...values);
+	const profile = JSON.stringify({
+		systemPrompt: "",
+		skills: [],
+		mcpServers: {},
+	});
+	insert("insert into projects (id, name) values (?, 'Checkout')", ids.project);
+	insert(
+		"insert into project_repos (project_id, kind, key, default_branch) values (?, 'github', 'acme/api', 'main')",
+		ids.project,
+	);
+	insert(
+		"insert into context_entries (id, project_id, title, body) values (?, ?, 'Style', 'Tabs.')",
+		randomUUID(),
+		ids.project,
+	);
+	insert("insert into companion (id, profile) values (1, ?)", profile);
+	insert(
+		"insert into agents (id, name, profile) values (?, 'Scout', ?)",
+		ids.agent,
+		profile,
+	);
+	insert(
+		"insert into memory_notes (id, agent_id, name, body, updated_at) values (?, ?, 'notes', 'Body.', ?)",
+		randomUUID(),
+		ids.agent,
+		at,
+	);
+	insert(
+		`insert into runs (id, project_id, repo_kind, repo_key, repo_default_branch, agent_id, agent_name, brief, state, head, started_at, ended_at)
+		values (?, ?, 'github', 'acme/api', 'main', ?, 'Scout', 'add a line', 'succeeded', 'f00d', ?, ?)`,
+		ids.run,
+		ids.project,
+		ids.agent,
+		at,
+		at,
+	);
+	insert(
+		`insert into runs (id, project_id, repo_kind, repo_key, repo_default_branch, agent_id, agent_name, brief, state, reason, message, started_at, ended_at)
+		values (?, ?, 'github', 'acme/api', 'main', ?, 'Scout', 'add a test', 'failed', 'cancelled', 'cancelled by user', ?, ?)`,
+		ids.failedRun,
+		ids.project,
+		ids.agent,
+		at,
+		at,
+	);
+	const part = JSON.stringify({ kind: "text", text: "done" });
+	insert(
+		"insert into run_parts (run_id, part, at) values (?, ?, ?)",
+		ids.run,
+		part,
+		at,
+	);
+	insert(
+		`insert into chats (id, title, agent_kind, agent_id, agent_name, project_id, claude_session_id, status, created_at, updated_at)
+		values (?, 'Scout chat', 'agent', ?, 'Scout', ?, 'session-1', 'idle', ?, ?)`,
+		ids.chat,
+		ids.agent,
+		ids.project,
+		at,
+		at,
+	);
+	insert(
+		"insert into chat_messages (id, chat_id, role, parts, status, created_at) values (?, ?, 'user', ?, 'done', ?)",
+		randomUUID(),
+		ids.chat,
+		`[${part}]`,
+		at,
+	);
+	insert(
+		"insert into boards (id, name, status_labels, last_synced_at, created_at) values (?, 'Launch', ?, ?, ?)",
+		ids.board,
+		JSON.stringify({
+			backlog: [],
+			ready: ["status: ready"],
+			in_progress: [],
+			in_review: [],
+			done: [],
+		}),
+		at,
+		at,
+	);
+	insert(
+		"insert into board_projects (board_id, project_id) values (?, ?)",
+		ids.board,
+		ids.project,
+	);
+	insert(
+		`insert into tasks (id, project_id, repo_key, number, issue_url, issue_state, title, body, labels, assignees, agent_id, created_at, updated_at)
+		values (?, ?, 'acme/api', 12, 'https://github.com/acme/api/issues/12', 'open', 'Fix the login', 'It fails.', ?, '[]', ?, ?, ?)`,
+		ids.task,
+		ids.project,
+		JSON.stringify(["status: ready"]),
+		ids.agent,
+		at,
+		at,
+	);
+	insert(
+		"insert into task_events (task_id, at, kind, data) values (?, ?, 'assigned', ?)",
+		ids.task,
+		at,
+		JSON.stringify({
+			agent: { id: ids.agent, name: "Scout" },
+			by: { kind: "person" },
+		}),
+	);
+	insert(
+		"insert into permission_levels (subject, key, level) values (?, 'edit', 'allow')",
+		ids.agent,
+	);
+	insert(
+		"insert into permission_rules (id, subject, effect, kind, pattern, scope, created_at) values (?, ?, 'allow', 'command', 'make test', ?, ?)",
+		randomUUID(),
+		ids.agent,
+		JSON.stringify({ kind: "all" }),
+		at,
+	);
+	const action = JSON.stringify({ kind: "command", target: "make lint" });
+	insert(
+		`insert into permission_requests (id, subject, agent_name, owner_kind, owner_id, owner_label, project_id, call_id, tool, input, action, risky, state, state_kind, created_at)
+		values (?, ?, 'Scout', 'run', ?, 'add a test', ?, 'call-1', 'Bash', ?, ?, 0, ?, 'withdrawn', ?)`,
+		ids.request,
+		ids.agent,
+		ids.failedRun,
+		ids.project,
+		JSON.stringify({ command: "make lint" }),
+		action,
+		JSON.stringify({ kind: "withdrawn", reason: "The run was cancelled.", at }),
+		at,
+	);
+	insert(
+		`insert into permission_decisions (at, subject, agent_name, owner_kind, owner_id, owner_label, call_id, tool, action, outcome, by, by_type, request_id)
+		values (?, ?, 'Scout', 'run', ?, 'add a test', 'call-1', 'Bash', ?, 'cancelled', ?, 'nobody', ?)`,
+		at,
+		ids.agent,
+		ids.failedRun,
+		action,
+		JSON.stringify({ type: "nobody", reason: "The run was cancelled." }),
+		ids.request,
+	);
+	insert(
+		"insert into events (type, at, data) values ('board.changed', ?, ?)",
+		at,
+		JSON.stringify({ boardId: ids.board }),
+	);
+	const tables = (
+		old
+			.prepare(
+				"select name from sqlite_master where type = 'table' and name not like 'sqlite_%' and name not like '__drizzle%' order by name",
+			)
+			.all() as { name: string }[]
+	).map(({ name }) => name);
+	const dump = (db: BetterSqlite3.Database) =>
+		Object.fromEntries(
+			tables.map((table) => [
+				table,
+				db.prepare(`select * from ${table} order by rowid`).all(),
+			]),
+		);
+	const before = dump(old);
+	expect(
+		tables.filter((table) => before[table]?.length === 0),
+		"every table holds a row before the upgrade",
+	).toEqual([]);
+	old.close();
+
+	const gateDir = join(dirname(dbPath), "gate");
+	mkdirSync(gateDir, { recursive: true });
+	const server = await startFresh(dbPath, {
+		github: github.config,
+		runtime: { kind: "stub" },
+	});
+	const upgraded = new BetterSqlite3(dbPath, { readonly: true });
+	onTestFinished(() => {
+		upgraded.close();
+	});
+	const after = dump(upgraded);
+	expect({
+		...after,
+		runs: after.runs?.map((row) => {
+			const { task_id, factory_id, ...rest } = row as Record<string, unknown>;
+			expect([task_id, factory_id], "an old run was started by hand").toEqual([
+				null,
+				null,
+			]);
+			return rest;
+		}),
+		// The start itself appends server.started.
+		events: after.events?.slice(0, 1),
+	}).toEqual(before);
+	expect(upgraded.pragma("foreign_key_check"), "no dangling reference").toEqual(
+		[],
+	);
+
+	const api = hc<AppType>(server.url.href).api;
+	const runs = await api.runs.$get();
+	if (runs.status !== 200) throw new Error("expected 200");
+	expect(
+		(await runs.json()).runs.map((run) => [run.id, run.task]),
+		"no factory existed, so nothing started on the upgrade",
+	).toEqual([
+		[ids.failedRun, undefined],
+		[ids.run, undefined],
+	]);
+	const created = await api.factories.$post({ json: { boardId: ids.board } });
+	if (created.status !== 201) throw new Error("expected 201");
+	const { factory } = await created.json();
+	await api.factories[":factoryId"].$put({
+		param: { factoryId: factory.id },
+		json: { on: true },
+	});
+	await vi.waitFor(async () => {
+		const response = await api.runs.$get();
+		if (response.status !== 200) throw new Error("expected 200");
+		const started = (await response.json()).runs.find(
+			(run) => run.task?.id === ids.task,
+		);
+		expect(started).toMatchObject({
+			agent: { id: ids.agent, name: "Scout" },
+			task: { factoryId: factory.id },
+			state: { kind: "succeeded" },
+		});
 	});
 });

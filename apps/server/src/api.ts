@@ -49,6 +49,17 @@ export type {
 	SendChatMessage,
 } from "./modules/chat/model.ts";
 export type {
+	AllFactoriesLimit,
+	AskingAgent,
+	Factory,
+	FactoryDetail,
+	FactoryId,
+	FactoryState,
+	FactorySummary,
+	FactoryTask,
+	FactoryTaskState,
+} from "./modules/factories/model.ts";
+export type {
 	ActionKind,
 	AgentAction,
 	Answer,

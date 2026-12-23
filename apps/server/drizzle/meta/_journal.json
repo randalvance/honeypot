@@ -85,6 +85,13 @@
       "when": 1797696318729,
       "tag": "0011_permissions",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1798033899101,
+      "tag": "0012_factories",
+      "breakpoints": true
     }
   ]
 }

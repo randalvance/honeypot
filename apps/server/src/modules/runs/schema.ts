@@ -7,11 +7,13 @@ import {
 	text,
 } from "drizzle-orm/sqlite-core";
 import type { AgentId } from "../agents/model.ts";
+import type { TaskId } from "../boards/model.ts";
+import type { FactoryId } from "../factories/model.ts";
 import type { ProjectId, RepoKey, RepoRef } from "../projects/model.ts";
 import { projects } from "../projects/schema.ts";
 import type { RunId, RunState, TranscriptPart } from "./model.ts";
 
-/** No foreign key to agents or project repos, because one would stop the delete of an agent or a repo that a run used. A run keeps its own copy of both. */
+/** No foreign key to agents, project repos, or factories, because one would stop the delete of one that a run used. A run keeps its own copy of the agent and the repo. */
 export const runs = sqliteTable(
 	"runs",
 	{
@@ -42,6 +44,9 @@ export const runs = sqliteTable(
 		 * which deletes the run's parts through their foreign key.
 		 */
 		waitingSince: text("waiting_since"),
+		/** Set together, for a run that a factory's pickup started for a task. No check says so, because adding one rebuilds the table, which deletes the run's parts. */
+		taskId: text("task_id").$type<TaskId>(),
+		factoryId: text("factory_id").$type<FactoryId>(),
 	},
 	(t) => [
 		check(
@@ -55,6 +60,7 @@ export const runs = sqliteTable(
 			sql`(repo_kind = 'github' and substr(repo_key, 1, 1) <> '/') or (repo_kind = 'local' and substr(repo_key, 1, 1) = '/')`,
 		),
 		index("runs_running").on(t.state).where(sql`state = 'running'`),
+		index("runs_task").on(t.taskId).where(sql`task_id is not null`),
 	],
 );
 

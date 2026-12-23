@@ -2,6 +2,7 @@ import { z } from "zod";
 import { AgentId } from "./modules/agents/model.ts";
 import { BoardId, TaskId } from "./modules/boards/model.ts";
 import { ChatId, ChatMessageId } from "./modules/chat/model.ts";
+import { FactoryId } from "./modules/factories/model.ts";
 import {
 	PermissionRequestId,
 	PermissionSubject,
@@ -41,6 +42,11 @@ export const ServerEvent = z.discriminatedUnion("type", [
 		taskId: TaskId,
 		projectId: ProjectId,
 		agentId: AgentId.optional(),
+	}),
+	/** A factory was made, switched, or given a new run limit, or a person retried one of its tasks. Unset `factoryId`: the limit across every factory changed. */
+	z.object({
+		type: z.literal("factory.changed"),
+		factoryId: FactoryId.optional(),
 	}),
 	/** The levels or rules of the companion or one agent changed. */
 	z.object({

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { and, asc, desc, eq, isNotNull, sql } from "drizzle-orm";
-import type { Database, Reader } from "../../db.ts";
+import type { Database, Reader, Tx } from "../../db.ts";
 import type { ServerEvent } from "../../events.ts";
 import { ApiError, notFound } from "../../http.ts";
 import type { AgentId } from "../agents/model.ts";
@@ -20,6 +20,7 @@ import {
 	type RunState,
 	runBranch,
 	type StoredTranscriptPart,
+	type TaskRun,
 	TranscriptPart,
 } from "./model.ts";
 import {
@@ -39,6 +40,12 @@ export interface Runs {
 	 * Commits the run as `running`, starts the agent in the background, and returns at once.
 	 */
 	start(input: NewRun): Run;
+	/**
+	 * Commits the runs that `pick` returns in the same transaction as `pick`'s reads, then starts each agent in the
+	 * background. Nothing can commit between what `pick` reads and the new rows, so a task it sees without a run
+	 * gets one run. Does nothing once the store is closing.
+	 */
+	startEach(pick: (tx: Tx) => readonly TaskRun[]): Run[];
 	/** Throws `not_found` for a missing run. */
 	get(id: RunId): Run;
 	/** Persisted transcript parts in order. Throws `not_found` for a missing run. */
@@ -348,6 +355,39 @@ export function createRuns(deps: {
 			return run;
 		},
 
+		startEach(pick) {
+			if (closing !== undefined) return [];
+			const ids = db.commit((tx) => {
+				const startedAt = new Date().toISOString();
+				const ids = pick(tx).map((input) => {
+					const id = RunId.parse(randomUUID());
+					tx.insert(runs)
+						.values({
+							id,
+							projectId: input.projectId,
+							repoKind: input.repo.kind,
+							repoKey: repoKey(input.repo),
+							repoDefaultBranch: input.repo.defaultBranch,
+							agentId: input.agent.id,
+							agentName: input.agent.name,
+							brief: input.brief,
+							state: "running",
+							startedAt,
+							taskId: input.taskId,
+							factoryId: input.factoryId,
+						})
+						.run();
+					return id;
+				});
+				return { value: ids, events: ids.flatMap(changed) };
+			});
+			return ids.map((id) => {
+				const run = get(id);
+				launch(run);
+				return run;
+			});
+		},
+
 		get,
 
 		parts(id) {
@@ -506,6 +546,9 @@ function toRun(row: typeof runs.$inferSelect, worktrees: Worktrees): Run {
 		worktree: worktrees.locate(row.id).path,
 		state: toState(row),
 		startedAt: row.startedAt,
+		...(row.taskId !== null && row.factoryId !== null
+			? { task: { id: row.taskId, factoryId: row.factoryId } }
+			: {}),
 	};
 }
 
