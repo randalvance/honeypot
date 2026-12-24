@@ -12,6 +12,7 @@ import { createSkillsLibrary } from "./modules/agents/skills.ts";
 import { createAgents } from "./modules/agents/store.ts";
 import { createBoards } from "./modules/boards/store.ts";
 import { createChats } from "./modules/chat/store.ts";
+import { createFactories } from "./modules/factories/store.ts";
 import { createPermissions } from "./modules/permissions/store.ts";
 import { createGitHub, type GitHubConfig } from "./modules/projects/github.ts";
 import { createLocalRepos } from "./modules/projects/local.ts";
@@ -38,7 +39,7 @@ export interface RunningServer {
 	stop(): Promise<void>;
 }
 
-/** Listens on loopback only, commits `server.started`, then fails the runs that a previous process left running. A failed start writes nothing and leaves nothing open. */
+/** Listens on loopback only, commits `server.started`, fails the runs that a previous process left running, then starts pickup. A failed start writes nothing and leaves nothing open. */
 export async function start(config: Config): Promise<RunningServer> {
 	mkdirSync(dirname(config.dbPath), { recursive: true });
 	mkdirSync(config.skillsDir, { recursive: true });
@@ -94,9 +95,25 @@ export async function start(config: Config): Promise<RunningServer> {
 			else runs.cancel(owner.runId);
 		},
 	});
+	const factories = createFactories({
+		db,
+		boards,
+		projects,
+		runs,
+		permissions,
+	});
 	const handle = getRequestListener(
-		createApp(db, projects, agents, library, runs, chats, boards, permissions)
-			.fetch,
+		createApp(
+			db,
+			projects,
+			agents,
+			library,
+			runs,
+			chats,
+			boards,
+			permissions,
+			factories,
+		).fetch,
 	);
 	const responses = new Set<ServerResponse>();
 	const http = createServer((req, res) => {
@@ -113,6 +130,7 @@ export async function start(config: Config): Promise<RunningServer> {
 		}));
 		runs.recover();
 		chats.recover();
+		factories.start();
 	} catch (error) {
 		http.close();
 		db.close();
@@ -135,6 +153,7 @@ export async function start(config: Config): Promise<RunningServer> {
 		// An ended SSE response still leaves its keep-alive socket holding close() open.
 		http.closeAllConnections();
 		await closed;
+		await factories.close();
 		await Promise.all([runs.close(), chats.close(), boards.close()]);
 		db.close();
 	};

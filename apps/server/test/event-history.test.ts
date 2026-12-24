@@ -135,6 +135,15 @@ const storedRows: { [Type in ServerEventType]: [unknown, ...unknown[]] } = {
 			at: "2026-12-20T09:30:03.000Z",
 		},
 	],
+	"factory.changed": [
+		{
+			type: "factory.changed",
+			factoryId: "6b1f3d5a-8c2e-4f97-a0b4-3e5c7a9d1f26",
+			seq: 18,
+			at: "2026-12-23T09:30:00.000Z",
+		},
+		{ type: "factory.changed", seq: 19, at: "2026-12-23T09:30:01.000Z" },
+	],
 };
 
 test("every event row ever stored still parses with today's schema", () => {

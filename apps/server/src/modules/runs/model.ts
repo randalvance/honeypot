@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { AgentId, type AgentSummary } from "../agents/model.ts";
+import type { TaskId } from "../boards/model.ts";
+import type { FactoryId } from "../factories/model.ts";
 import { ProjectId, RepoKey, type RepoRef } from "../projects/model.ts";
 
 export const RunId = z.uuid().brand<"RunId">();
@@ -72,6 +74,18 @@ export interface Run {
 	readonly worktree: string;
 	readonly state: RunState;
 	readonly startedAt: string;
+	/** The task and the factory, for a run that a factory's pickup started. A run started by hand has neither. */
+	readonly task?: { readonly id: TaskId; readonly factoryId: FactoryId };
+}
+
+/** A run that a factory's pickup starts for a task, with the project's repo and the agent already chosen. */
+export interface TaskRun {
+	readonly taskId: TaskId;
+	readonly factoryId: FactoryId;
+	readonly projectId: ProjectId;
+	readonly repo: RepoRef;
+	readonly agent: AgentSummary;
+	readonly brief: string;
 }
 
 export const NewRun = z.strictObject({

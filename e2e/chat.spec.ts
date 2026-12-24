@@ -64,7 +64,7 @@ test("multi-turn chat streams live parts, persists across reload, and stops clea
 	await expect(page.getByText("Stopped", { exact: true })).toBeVisible();
 });
 
-test("factory starts runs, streams live transcripts, and cancels a held run", async ({
+test("a run started by hand streams its live transcript, and cancels when held", async ({
 	page,
 	request,
 	honeypot,
@@ -82,7 +82,7 @@ test("factory starts runs, streams live transcripts, and cancels a held run", as
 	expect(agentResponse.status()).toBe(201);
 	await allowEdits(request, (await agentResponse.json()).agent.id);
 
-	await page.goto("/factory");
+	await page.goto("/runs");
 	await expect(page.getByRole("status", { name: "Event stream" })).toHaveText(
 		"Live",
 	);
@@ -90,7 +90,7 @@ test("factory starts runs, streams live transcripts, and cancels a held run", as
 	await page.getByLabel("Brief").fill("add a line to the README");
 	await page.getByRole("button", { name: "Start run" }).click();
 
-	await expect(page).toHaveURL(/\/factory\/[^/]+$/);
+	await expect(page).toHaveURL(/\/runs\/[^/]+$/);
 	const firstRunId = page.url().split("/").at(-1) as RunId;
 	const firstGate = stubGateFile(honeypot.gateDir, firstRunId);
 	await expect.poll(() => existsSync(firstGate)).toBe(true);
@@ -119,8 +119,8 @@ test("factory starts runs, streams live transcripts, and cancels a held run", as
 	await page.getByLabel("Brief").fill("hold for cancel");
 	await page.getByRole("button", { name: "Start run" }).click();
 
-	await expect(page).not.toHaveURL(new RegExp(`/factory/${firstRunId}$`));
-	await expect(page).toHaveURL(/\/factory\/[^/]+$/);
+	await expect(page).not.toHaveURL(new RegExp(`/runs/${firstRunId}$`));
+	await expect(page).toHaveURL(/\/runs\/[^/]+$/);
 	const secondRunId = page.url().split("/").at(-1) as RunId;
 	const secondGate = stubGateFile(honeypot.gateDir, secondRunId);
 	await expect.poll(() => existsSync(secondGate)).toBe(true);

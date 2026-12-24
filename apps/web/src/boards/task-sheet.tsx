@@ -70,7 +70,7 @@ export function useAssign() {
 					: `${ticketRef(task)} is unassigned`,
 				{
 					description:
-						"Recorded in Honeypot only. No agent was started, and the GitHub issue is unchanged.",
+						"Recorded in Honeypot only, and the GitHub issue is unchanged. If the board's factory is on and the task is in ready, the factory starts a run for it.",
 				},
 			),
 		onError: (error) => toast.error(error.message),
@@ -187,8 +187,8 @@ function TaskBody({
 								</SelectContent>
 							</Select>
 							<p className="text-xs text-muted-foreground">
-								A Honeypot agent, not the GitHub assignee. Assigning records it
-								and starts nothing.
+								A Honeypot agent, not the GitHub assignee. When the board's
+								factory is on, it starts a run for an assigned task in ready.
 							</p>
 						</div>
 					</div>

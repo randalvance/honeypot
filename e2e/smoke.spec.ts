@@ -8,6 +8,7 @@ const epicSections = [
 	"Playbooks",
 	"Boards",
 	"Factory",
+	"Runs",
 	"Chat",
 	"Inbox",
 ];

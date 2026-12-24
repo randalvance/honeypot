@@ -5,6 +5,7 @@ import type {
 	ChatId,
 	ChatMessage,
 	EventOf,
+	FactoryId,
 	PermissionSubject,
 	ProjectId,
 	RunId,
@@ -70,6 +71,12 @@ export const boardKeys = {
 export const taskKeys = {
 	all: ["tasks"] as const,
 	detail: (id: TaskId) => ["tasks", "detail", id] as const,
+};
+
+export const factoryKeys = {
+	all: ["factories"] as const,
+	list: ["factories", "list"] as const,
+	detail: (id: FactoryId) => ["factories", "detail", id] as const,
 };
 
 export const permissionKeys = {
@@ -255,6 +262,28 @@ export const taskQueries = {
 		}),
 };
 
+export const factoryQueries = {
+	/** Every factory, and the limit across all of them. */
+	list: () =>
+		queryOptions({
+			queryKey: factoryKeys.list,
+			queryFn: async () => await unwrap(client.api.factories.$get()),
+		}),
+	detail: (id: FactoryId) =>
+		queryOptions({
+			queryKey: factoryKeys.detail(id),
+			queryFn: async () =>
+				(
+					await unwrap(
+						client.api.factories[":factoryId"].$get({
+							param: { factoryId: id },
+						}),
+					)
+				).factory,
+			retry: retryUnlessNotFound,
+		}),
+};
+
 export const permissionQueries = {
 	subject: (subject: PermissionSubject) =>
 		queryOptions({
@@ -343,6 +372,7 @@ export const staleAfter: {
 		projectKeys.repoSources,
 		// A board shows a project's name and the tasks of the repos it has now.
 		boardKeys.all,
+		factoryKeys.all,
 	],
 	"companion.changed": () => [agentKeys.companion],
 	"agent.changed": (event) => [
@@ -351,12 +381,15 @@ export const staleAfter: {
 		// A task shows its agent's name, and deleting the agent leaves the task unassigned.
 		boardKeys.all,
 		taskKeys.all,
+		factoryKeys.all,
 	],
 	// A turn that ends or stops to ask has new decisions to show.
 	"run.changed": (event) => [
 		runKeys.list,
 		runKeys.detail(event.runId),
 		permissionKeys.decisions,
+		// A factory shows each task by its newest run.
+		factoryKeys.all,
 	],
 	"run.part": () => [],
 	"chat.changed": (event) => [
@@ -365,14 +398,24 @@ export const staleAfter: {
 		permissionKeys.decisions,
 	],
 	"chat.part": () => [],
-	"board.changed": (event) => [boardKeys.list, boardKeys.detail(event.boardId)],
-	// A task shows on every board that links its project.
-	"tasks.synced": () => [boardKeys.all, taskKeys.all],
-	"task.assigned": (event) => [boardKeys.all, taskKeys.detail(event.taskId)],
-	// A level or a rule also changes what a waiting request's card says.
+	"board.changed": (event) => [
+		boardKeys.list,
+		boardKeys.detail(event.boardId),
+		factoryKeys.all,
+	],
+	// A task shows on every board that links its project, and on its factory.
+	"tasks.synced": () => [boardKeys.all, taskKeys.all, factoryKeys.all],
+	"task.assigned": (event) => [
+		boardKeys.all,
+		taskKeys.detail(event.taskId),
+		factoryKeys.all,
+	],
+	"factory.changed": () => [factoryKeys.all],
+	// A level or a rule also changes what a waiting request's card says, and which agents a factory warns about.
 	"permissions.changed": (event) => [
 		permissionKeys.subject(event.subject),
 		permissionKeys.decisions,
+		factoryKeys.all,
 	],
 	"permission.request.changed": () => [
 		permissionKeys.requests,
