@@ -144,8 +144,8 @@ export function FactorySettingsSheet({
 						</p>
 						{factory.asking.length === 0 ? (
 							<p className="text-xs text-muted-foreground">
-								No queued task's agent will stop to ask before an edit or a
-								command.
+								No agent of a queued or live task will stop to ask before an
+								edit or a command.
 							</p>
 						) : (
 							<AskingNotes

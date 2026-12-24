@@ -522,6 +522,10 @@ test(
 		await until(async () => {
 			expect(await states(api, api1.factory.id)).toEqual(["#1 waiting"]);
 		});
+		expect(
+			(await readFactory(api, api1.factory.id)).asking,
+			"a live run's agent still warns with no task queued",
+		).toEqual(asking.asking);
 		expect(await states(api, webFactory.id)).toEqual(["#7 queued"]);
 		expect((await readFactory(api, webFactory.id)).state).toBe("at_limit");
 		const list = await ok(api.factories.$get());
@@ -554,8 +558,10 @@ test(
 		await assign(api, api1.tasks(1), asker.id);
 		expect(
 			(await readFactory(api, api1.factory.id)).asking,
-			"the saved project rule answers the waiting edit, and no queued task is left to warn about",
-		).toEqual([]);
+			"the saved project rule answers the waiting edit, and the live run warns only of commands",
+		).toEqual([
+			{ agent: { id: asker.id, name: "Asker" }, edit: [], command: true },
+		]);
 	},
 	timeout,
 );

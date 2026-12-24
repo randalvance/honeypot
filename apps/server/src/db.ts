@@ -38,6 +38,13 @@ export interface Database {
 	 * seq, which a rollback lets SQLite reuse.
 	 */
 	follow(after?: Seq): { readonly cursor: Seq; readonly events: Subscription };
+	/**
+	 * Calls `listener` right after each commit that stored events, with their
+	 * types, and reads nothing from the log. Returns the function that stops it.
+	 */
+	onCommit(
+		listener: (types: ReadonlySet<ServerEvent["type"]>) => void,
+	): () => void;
 	/** Ends every follow, then closes the file. */
 	close(): void;
 }
@@ -53,6 +60,9 @@ export function openDatabase(path: string, broadcast: Broadcast): Database {
 	const db = drizzle({ client: sqlite });
 	migrate(db, { migrationsFolder });
 	let committing = false;
+	const commitListeners = new Set<
+		(types: ReadonlySet<ServerEvent["type"]>) => void
+	>();
 	const readLog: ReadLog = (after, limit) => {
 		if (committing) {
 			throw new Error("reading the log cannot run inside a commit's write");
@@ -82,7 +92,11 @@ export function openDatabase(path: string, broadcast: Broadcast): Database {
 					},
 					{ behavior: "immediate" },
 				);
-				if (stored.length > 0) broadcast.publish();
+				if (stored.length > 0) {
+					broadcast.publish();
+					const types = new Set(stored.map((event) => event.type));
+					for (const listener of commitListeners) listener(types);
+				}
 				return value;
 			} finally {
 				committing = false;
@@ -96,7 +110,12 @@ export function openDatabase(path: string, broadcast: Broadcast): Database {
 			const cursor = after === undefined || after > head ? head : after;
 			return { cursor, events: broadcast.subscribe(cursor, readLog) };
 		},
+		onCommit(listener) {
+			commitListeners.add(listener);
+			return () => commitListeners.delete(listener);
+		},
 		close() {
+			commitListeners.clear();
 			broadcast.close();
 			if (sqlite.open) sqlite.close();
 		},

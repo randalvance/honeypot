@@ -83,6 +83,7 @@ export function createFactories(deps: {
 	const { db, boards, projects, runs, permissions } = deps;
 	let started = false;
 	let closing: Promise<void> | undefined;
+	let stopListening: (() => void) | undefined;
 	let timer: NodeJS.Timeout | undefined;
 	let scheduled = false;
 
@@ -257,7 +258,13 @@ export function createFactories(deps: {
 			tasks: ordered,
 			readyWithoutAgent,
 			asking: askingAgents(
-				queue.map(({ entry }) => entry.task),
+				ordered.flatMap((entry) =>
+					entry.state === "queued" && entry.task.agent !== undefined
+						? [{ agent: entry.task.agent, projectId: entry.task.projectId }]
+						: entry.state === "in_flight" || entry.state === "waiting"
+							? [{ agent: entry.run.agent, projectId: entry.run.projectId }]
+							: [],
+				),
 				permissions,
 			),
 		};
@@ -352,14 +359,6 @@ export function createFactories(deps: {
 			scheduled = false;
 			pickup();
 		});
-	};
-
-	const follow = async () => {
-		const { events } = db.follow();
-		for await (const event of events) {
-			if (closing !== undefined) break;
-			if (pickupAfter.has(event.type)) schedule();
-		}
 	};
 
 	return {
@@ -489,9 +488,11 @@ export function createFactories(deps: {
 		start() {
 			if (started) return;
 			started = true;
-			void follow().catch((error: unknown) =>
-				console.error("pickup stopped following events", error),
-			);
+			stopListening = db.onCommit((types) => {
+				for (const type of types) {
+					if (pickupAfter.has(type)) return schedule();
+				}
+			});
 			timer = setInterval(pickup, pickupEveryMs);
 			timer.unref();
 			pickup();
@@ -500,6 +501,7 @@ export function createFactories(deps: {
 		close() {
 			closing ??= (async () => {
 				clearInterval(timer);
+				stopListening?.();
 			})();
 			return closing;
 		},
@@ -521,27 +523,32 @@ function compareRetries(a: string | undefined, b: string | undefined): number {
 	return a.localeCompare(b);
 }
 
-/** D5: the agents of queued tasks that will stop and ask, so the owner can answer or allow edits before they start. */
+/** D5: the agents of queued and live tasks that will stop and ask, so the owner can allow edits before they do. */
 function askingAgents(
-	queued: readonly BoardTask[],
+	work: readonly {
+		readonly agent: { readonly id: AgentId; readonly name: string };
+		readonly projectId: ProjectId;
+	}[],
 	permissions: PermissionsStore,
 ): AskingAgent[] {
 	const byAgent = new Map<
 		AgentId,
 		{ name: string; projects: Set<ProjectId> }
 	>();
-	for (const task of queued) {
-		if (task.agent === undefined) continue;
-		const entry = byAgent.get(task.agent.id) ?? {
-			name: task.agent.name,
+	for (const { agent, projectId } of work) {
+		const entry = byAgent.get(agent.id) ?? {
+			name: agent.name,
 			projects: new Set<ProjectId>(),
 		};
-		entry.projects.add(task.projectId);
-		byAgent.set(task.agent.id, entry);
+		entry.projects.add(projectId);
+		byAgent.set(agent.id, entry);
 	}
 	const asking: AskingAgent[] = [];
 	for (const [agentId, { name, projects }] of byAgent) {
-		const { levels, rules } = permissions.get(agentId);
+		const subject = permissionsOf(permissions, agentId);
+		// A live run can outlast its deleted agent until its next request cancels it.
+		if (subject === undefined) continue;
+		const { levels, rules } = subject;
 		const level = (kind: string) =>
 			levels.find((row) => row.kind === kind)?.level;
 		const allowsEdits = (projectId: ProjectId) =>
@@ -564,4 +571,13 @@ function askingAgents(
 		}
 	}
 	return asking;
+}
+
+function permissionsOf(permissions: PermissionsStore, agentId: AgentId) {
+	try {
+		return permissions.get(agentId);
+	} catch (error) {
+		if (error instanceof ApiError && error.status === 404) return undefined;
+		throw error;
+	}
 }
