@@ -281,6 +281,97 @@ test(
 );
 
 test(
+	"a blocked run that started while the clock ran ahead stays older than its retry's run, so the retried task runs once",
+	async () => {
+		const github = await gitHub([ready(1, "Fix the login")]);
+		const { api, gateDir, server, dbPath } = await serve(github);
+		const { agent, factory, tasks } = await factoryOn(api, server.url);
+		await setFactory(api, factory.id, { on: true });
+		await assign(api, tasks(1), agent.id);
+		const blocked = await runOf(api, tasks(1));
+		await ok(api.runs[":runId"].cancel.$post({ param: { runId: blocked.id } }));
+		await until(async () => {
+			expect(await states(api, factory.id)).toEqual(["#1 blocked"]);
+		});
+		const stored = new BetterSqlite3(dbPath);
+		stored
+			.prepare("update runs set started_at = ? where id = ?")
+			.run(aYearAhead(), blocked.id);
+		stored.close();
+
+		await ok(
+			api.factories[":factoryId"].tasks[":taskId"].retry.$post({
+				param: { factoryId: factory.id, taskId: tasks(1) },
+			}),
+		);
+		const again = await until(async () => {
+			const found = (await listRuns(api)).find((r) => r.id !== blocked.id);
+			if (!found) throw new Error("no new run yet");
+			return found;
+		});
+		expect(
+			await states(api, factory.id),
+			"the retry's run is the task's newest run",
+		).toEqual(["#1 in_flight"]);
+		await release(gateDir, again.id);
+		await until(async () => {
+			expect(await states(api, factory.id)).toEqual(["#1 finished"]);
+		});
+		expect(
+			(await listRuns(api)).map((r) => r.id).sort(),
+			"pickup started the retried task once",
+		).toEqual([blocked.id, again.id].sort());
+	},
+	timeout,
+);
+
+test(
+	"retried tasks that lost their stored place go oldest retry first, even when the older retry's time is ahead of the clock",
+	async () => {
+		const github = await gitHub([ready(1, "Retried first"), ready(2, "Two")]);
+		const { api, server, dbPath } = await serve(github);
+		const { agent, factory, tasks } = await factoryOn(api, server.url);
+		await setFactory(api, factory.id, { on: true, runLimit: 2 });
+		for (const number of [1, 2]) await assign(api, tasks(number), agent.id);
+		for (const number of [1, 2]) {
+			const run = await runOf(api, tasks(number));
+			await ok(api.runs[":runId"].cancel.$post({ param: { runId: run.id } }));
+		}
+		await setFactory(api, factory.id, { on: false });
+		for (const number of [1, 2]) {
+			await until(async () => {
+				const blocked = (await readFactory(api, factory.id)).tasks.find(
+					(entry) => entry.task.id === tasks(number),
+				);
+				expect(blocked?.state).toBe("blocked");
+			});
+			await ok(
+				api.factories[":factoryId"].tasks[":taskId"].retry.$post({
+					param: { factoryId: factory.id, taskId: tasks(number) },
+				}),
+			);
+		}
+		const stored = new BetterSqlite3(dbPath);
+		stored
+			.prepare(
+				"update factory_retries set at = ? where run_id = (select id from runs where task_id = ?)",
+			)
+			.run(aYearAhead(), tasks(1));
+		stored.close();
+		for (const number of [1, 2]) {
+			await assign(api, tasks(number), null);
+			await assign(api, tasks(number), agent.id);
+		}
+
+		expect(
+			await states(api, factory.id),
+			"assigning again dropped both stored places, so the retries keep the order they were made in",
+		).toEqual(["#1 queued", "#2 queued"]);
+	},
+	timeout,
+);
+
+test(
 	"turning a factory off lets its live run finish and starts nothing new",
 	async () => {
 		const github = await gitHub([ready(1, "First"), ready(2, "Second")]);
@@ -933,3 +1024,8 @@ test(
 	},
 	timeout,
 );
+
+/** A time a server whose clock ran ahead would store. */
+function aYearAhead(): string {
+	return new Date(Date.now() + 365 * 24 * 60 * 60_000).toISOString();
+}

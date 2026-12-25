@@ -44,7 +44,7 @@ The limits from ADRs 0003, 0006, and 0007 hold for every step: the folders, the 
 - A blocked review retries at review, so the owner does not pay for implement again. A blocked implement in round 2 retries implement with the reviewer's note.
 - An agent that never calls `report_outcome` fails its run. Claude follows the brief's "How to finish" well, but a weaker model may not.
 - Every factory follows the seed. Choosing a workflow per task waits for playbooks.
-- The pickup ordering by `startedAt` that ADR 0008 set is unchanged. A run is still the unit the queue and the limits see.
+- The queue order that ADR 0008 and ADR 0009 set is unchanged. A run is still the unit the queue and the limits see.
 
 ## Alternatives considered
 

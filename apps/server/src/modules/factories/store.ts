@@ -116,7 +116,7 @@ export const defaultSyncEveryMs = 10 * 60_000;
 const ledgerLength = 30;
 const inboxFinished = 20;
 
-/** Below every assignment's id, so a retry stored before queue ranks existed still sorts first, oldest first. */
+/** Below every assignment's id, so a retry with no stored place still sorts first, oldest first. */
 const retriedBefore = 1e13;
 
 type FactoryRow = typeof factories.$inferSelect;
@@ -169,27 +169,28 @@ export function createFactories(deps: {
 	};
 
 	/**
-	 * The newest factory run of each task, whichever factory started it, and whether a person retried it. A failed
-	 * run that a person took the task out after is no run at all: the task starts over when it is assigned again.
+	 * The newest factory run of each task, whichever factory started it, and the rowid of its retry if a person retried
+	 * it, newest run first. Row order says which run is newest, because a clock can step back. A failed run that a person
+	 * took the task out after is no run at all: the task starts over when it is assigned again.
 	 */
 	const newestRuns = (
 		read: Reader,
 		taskIds: readonly TaskId[],
-	): Map<TaskId, { run: Run; retriedAt?: string }> => {
-		const newest = new Map<TaskId, { run: Run; retriedAt?: string }>();
+	): Map<TaskId, { run: Run; retried?: number }> => {
+		const newest = new Map<TaskId, { run: Run; retried?: number }>();
 		if (taskIds.length === 0) return newest;
 		const rows = read
 			.select({
 				id: runRows.id,
 				taskId: runRows.taskId,
-				retriedAt: factoryRetries.at,
+				retried: sql<number | null>`${factoryRetries}.rowid`,
 				takenOutAt: factoryTakeOuts.at,
 			})
 			.from(runRows)
 			.leftJoin(factoryRetries, eq(factoryRetries.runId, runRows.id))
 			.leftJoin(factoryTakeOuts, eq(factoryTakeOuts.runId, runRows.id))
 			.where(inArray(runRows.taskId, [...taskIds]))
-			.orderBy(desc(runRows.startedAt), desc(sql`${runRows}.rowid`))
+			.orderBy(desc(sql`${runRows}.rowid`))
 			.all();
 		const seen = new Set<TaskId>();
 		for (const row of rows) {
@@ -199,7 +200,7 @@ export function createFactories(deps: {
 			if (row.takenOutAt !== null && run.state.kind === "failed") continue;
 			newest.set(row.taskId, {
 				run,
-				...(row.retriedAt === null ? {} : { retriedAt: row.retriedAt }),
+				...(row.retried === null ? {} : { retried: row.retried }),
 			});
 		}
 		return newest;
@@ -300,11 +301,11 @@ export function createFactories(deps: {
 		const assigned = assignedOrder(read, ids);
 		const ranks = queueRanks(read, row.id);
 		const keys = new Map<TaskId, number>();
-		const keyOf = (taskId: TaskId, retriedAt?: string): number => {
+		const keyOf = (taskId: TaskId, retried?: number): number => {
 			const seq = assigned.get(taskId);
 			const moved = ranks.get(taskId);
 			if (moved !== undefined && moved.assignedSeq === seq) return moved.rank;
-			if (retriedAt !== undefined) return Date.parse(retriedAt) - retriedBefore;
+			if (retried !== undefined) return retried - retriedBefore;
 			return seq ?? Number.MAX_SAFE_INTEGER;
 		};
 		const pulls = pullRequests.of(
@@ -331,7 +332,7 @@ export function createFactories(deps: {
 				}
 				continue;
 			}
-			const { run, retriedAt } = found;
+			const { run, retried } = found;
 			switch (run.state.kind) {
 				case "running":
 					rest.push({ state: "in_flight", task, run });
@@ -348,9 +349,9 @@ export function createFactories(deps: {
 					});
 					break;
 				case "failed":
-					if (retriedAt !== undefined && eligible(task)) {
+					if (retried !== undefined && eligible(task)) {
 						queue.push({ state: "queued", task, run });
-						keys.set(task.id, keyOf(task.id, retriedAt));
+						keys.set(task.id, keyOf(task.id, retried));
 					} else {
 						rest.push({ state: "blocked", task, run });
 					}
@@ -363,9 +364,8 @@ export function createFactories(deps: {
 			(a, b) =>
 				keyFor(a) - keyFor(b) || a.task.issue.number - b.task.issue.number,
 		);
-		rest.sort((a, b) =>
-			(b.run?.startedAt ?? "").localeCompare(a.run?.startedAt ?? ""),
-		);
+		const age = new Map([...newest.keys()].map((id, index) => [id, index]));
+		rest.sort((a, b) => (age.get(a.task.id) ?? 0) - (age.get(b.task.id) ?? 0));
 		const ordered = [...queue, ...rest];
 		const counts: Record<FactoryTaskState, number> = {
 			queued: 0,
