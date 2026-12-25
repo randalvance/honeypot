@@ -1,8 +1,14 @@
+import { once } from "node:events";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { join } from "node:path";
 import { expect, onTestFinished, test } from "vitest";
 import { ApiError, type ApiErrorBody } from "../src/http.ts";
 import { createGitHub } from "../src/modules/projects/github.ts";
 import { RepoName } from "../src/modules/projects/model.ts";
+import { git, seedRepo } from "./git.ts";
 import { type StubRepo, startGitHubStub } from "./github-stub.ts";
+import { tempDbPath } from "./support.ts";
 
 async function withStub(repos: Record<string, StubRepo>, token?: string) {
 	const stub = await startGitHubStub(repos);
@@ -228,4 +234,49 @@ test("one issue reads closed, and a deleted, transferred, or unknown one reads a
 			value: undefined,
 		});
 	}
+});
+
+test("a push to an HTTP GitHub host sends the token only as a header for that host, and a refused sign-in says so without the token", async () => {
+	const seen: { path: string; authorization: string | undefined }[] = [];
+	const host = createServer((req, res) => {
+		seen.push({
+			path: req.url ?? "",
+			authorization: req.headers.authorization,
+		});
+		res.writeHead(401, { "www-authenticate": 'Basic realm="GitHub"' });
+		res.end();
+	});
+	host.listen(0, "127.0.0.1");
+	await once(host, "listening");
+	onTestFinished(() => {
+		host.closeAllConnections();
+		host.close();
+	});
+	const { port } = host.address() as AddressInfo;
+	const clone = join(tempDbPath(), "..", "clone.git");
+	await seedRepo(clone, "acme/api", "main");
+	const token = "ghp_the-test-token";
+	const github = createGitHub({
+		apiUrl: new URL(`http://127.0.0.1:${port}/api/`),
+		serverUrl: new URL(`http://127.0.0.1:${port}/`),
+		token,
+	});
+
+	const pushed = await github.push({
+		gitDir: clone,
+		commit: await git(clone, "rev-parse", "main"),
+		repo: RepoName.parse("acme/api"),
+		branch: "honeypot/run-1",
+	});
+
+	expect(seen[0]?.path).toBe(
+		"/acme/api.git/info/refs?service=git-receive-pack",
+	);
+	expect(seen.map((request) => request.authorization)).toContain(
+		`Basic ${Buffer.from(`x-access-token:${token}`).toString("base64")}`,
+	);
+	expect(pushed.ok).toBe(false);
+	if (pushed.ok) return;
+	expect(pushed.failure.reason).toBe("auth_expired");
+	expect(pushed.failure.message).not.toContain(token);
 });
