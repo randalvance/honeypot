@@ -178,6 +178,7 @@ export function RequestCard({
 	undoAllow = false,
 	showOwner = false,
 	onConflict,
+	onStop,
 }: {
 	request: PermissionRequest;
 	/** ⌘↵ allows once. Never offered for a risky action. */
@@ -186,6 +187,8 @@ export function RequestCard({
 	showOwner?: boolean;
 	/** Someone else answered first. The card is about to leave, so its page says so. */
 	onConflict?: () => void;
+	/** Stop task calls this instead of answering stop. A factory's Stop also takes the task out of the factory. */
+	onStop?: () => void;
 }) {
 	const queryClient = useQueryClient();
 	const [mode, setMode] = useState<"choose" | "note" | "rule">("choose");
@@ -465,7 +468,9 @@ export function RequestCard({
 									size="sm"
 									className="mr-auto"
 									disabled={send.isPending}
-									onClick={() => send.mutate({ decision: "stop" })}
+									onClick={() =>
+										onStop ? onStop() : send.mutate({ decision: "stop" })
+									}
 								>
 									Stop task
 								</Button>

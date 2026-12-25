@@ -1,6 +1,5 @@
 import type {
 	AgentId,
-	PermissionRequest,
 	ProjectId,
 	RepoKey,
 	Run,
@@ -16,7 +15,6 @@ import {
 	Label,
 	NativeSelect,
 	NativeSelectOption,
-	Shimmer,
 	Textarea,
 } from "@primepaw/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -29,18 +27,13 @@ import {
 	useNavigate,
 	useParams,
 } from "react-router";
-import { TranscriptParts } from "@/components/transcript-parts";
 import { ApiRequestError, client, unwrap } from "@/lib/api";
 import {
 	agentQueries,
-	permissionQueries,
 	projectQueries,
 	runKeys,
 	runQueries,
 } from "@/lib/queries";
-import { useConflictNotice } from "@/permissions/conflict-notice";
-import { RequestCard } from "@/permissions/request-card";
-import { decisionNotes } from "@/permissions/words";
 
 function stateLabel(state: RunState): string {
 	return state.kind === "waiting" ? "waiting for you" : state.kind;
@@ -48,6 +41,7 @@ function stateLabel(state: RunState): string {
 
 import { FormError } from "@/projects/form-error";
 import { repoKey } from "@/projects/repos";
+import { RunTranscript } from "@/runs/run-transcript";
 
 const runStateVariant: Record<
 	RunState["kind"],
@@ -285,12 +279,6 @@ export function RunDetail() {
 function RunDetailView({ runId }: { runId: RunId }) {
 	const queryClient = useQueryClient();
 	const run = useQuery(runQueries.detail(runId));
-	const parts = useQuery(runQueries.parts(runId));
-	const requests = useQuery(permissionQueries.ofRun(runId));
-	const { notice, onConflict } = useConflictNotice();
-	const decisions = useQuery(
-		permissionQueries.decisions({ runId, limit: 200 }),
-	);
 	const cancelRun = useMutation({
 		mutationFn: async () =>
 			(
@@ -313,13 +301,8 @@ function RunDetailView({ runId }: { runId: RunId }) {
 	if (!run.data) return <p className="text-muted-foreground">Loading…</p>;
 
 	const current = run.data;
-	const isWaiting = current.state.kind === "waiting";
-	const isRunning = current.state.kind === "running" || isWaiting;
-	const waiting = (requests.data as PermissionRequest[] | undefined)?.find(
-		(request) => request.state.kind === "waiting",
-	);
-	const notes = decisionNotes(decisions.data ?? []);
-	const transcriptParts = parts.data?.map((entry) => entry.part) ?? [];
+	const isRunning =
+		current.state.kind === "running" || current.state.kind === "waiting";
 
 	return (
 		<div className="flex min-h-0 flex-1 flex-col gap-4">
@@ -366,32 +349,11 @@ function RunDetailView({ runId }: { runId: RunId }) {
 						{current.state.reason}: {current.state.message}
 					</p>
 				)}
-				<FormError error={cancelRun.error ?? parts.error} />
-				{notice}
+				<FormError error={cancelRun.error} />
 			</header>
 			<Conversation className="min-h-0 flex-1">
 				<ConversationContent className="mx-auto w-full max-w-3xl gap-4 px-2 py-4">
-					{transcriptParts.length > 0 ? (
-						<TranscriptParts
-							parts={transcriptParts}
-							streaming={isRunning && !isWaiting}
-							notes={notes}
-						/>
-					) : isRunning ? (
-						<Shimmer className="text-sm">Running…</Shimmer>
-					) : (
-						<p className="text-sm text-muted-foreground">
-							No transcript parts recorded.
-						</p>
-					)}
-					{waiting && (
-						<RequestCard
-							key={waiting.id}
-							request={waiting}
-							shortcut
-							onConflict={onConflict}
-						/>
-					)}
+					<RunTranscript run={current} />
 				</ConversationContent>
 				<ConversationScrollButton />
 			</Conversation>

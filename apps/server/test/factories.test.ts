@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import BetterSqlite3 from "better-sqlite3";
 import { hc } from "hono/client";
 import { expect, onTestFinished, test, vi } from "vitest";
 import type { AppType } from "../src/app.ts";
@@ -56,12 +57,17 @@ async function gitHub(
 }
 
 /** Every run holds before it ends until its gate file is deleted, so a test decides when each run finishes. */
-async function serve(github: GitHubStub, dbPath = tempDbPath()) {
+async function serve(
+	github: GitHubStub,
+	dbPath = tempDbPath(),
+	syncEveryMs?: number,
+) {
 	const gateDir = join(dirname(dbPath), "gate");
 	mkdirSync(gateDir, { recursive: true });
 	const server = await startFresh(dbPath, {
 		github: github.config,
 		runtime: { kind: "stub", gateDir },
+		...(syncEveryMs === undefined ? {} : { syncEveryMs }),
 	});
 	return { server, dbPath, gateDir, api: hc<AppType>(server.url.href).api };
 }
@@ -661,3 +667,387 @@ test("a board has one factory, and the factory and limit inputs are checked", as
 	});
 	expect(gone.status, "deleting the board deletes its factory").toBe(404);
 });
+
+function move(api: Api, factoryId: FactoryId, taskId: TaskId, to: number) {
+	return api.factories[":factoryId"].tasks[":taskId"].move.$post({
+		param: { factoryId, taskId },
+		json: { to },
+	});
+}
+
+function takeOut(api: Api, factoryId: FactoryId, taskId: TaskId) {
+	return api.factories[":factoryId"].tasks[":taskId"]["take-out"].$post({
+		param: { factoryId, taskId },
+	});
+}
+
+function pause(api: Api, paused: boolean) {
+	return ok(api.factories.pause.$put({ json: { paused } }));
+}
+
+/** Runs one task at a time to its end, and returns the tasks in the order pickup started them. */
+async function drain(api: Api, gateDir: string, count: number) {
+	const order: TaskId[] = [];
+	for (let i = 0; i < count; i++) {
+		const run = await until(async () => {
+			const live = (await listRuns(api)).find(
+				(r) => r.state.kind === "running",
+			);
+			if (!live?.task) throw new Error("nothing running yet");
+			return live;
+		});
+		order.push(run.task?.id as TaskId);
+		await release(gateDir, run.id);
+		await until(async () => {
+			const ended = (await listRuns(api)).find((r) => r.id === run.id);
+			if (ended?.state.kind !== "succeeded") throw new Error("not ended yet");
+		});
+	}
+	return order;
+}
+
+test(
+	"a person reorders the queue, pickup takes the tasks in the new order, and only a moved task's place is stored",
+	async () => {
+		const github = await gitHub([
+			ready(1, "One"),
+			ready(2, "Two"),
+			ready(3, "Three"),
+			ready(4, "Four"),
+		]);
+		const { api, gateDir, server, dbPath } = await serve(github);
+		const { agent, factory, tasks } = await factoryOn(api, server.url);
+		for (const number of [1, 2, 3]) await assign(api, tasks(number), agent.id);
+		expect(await states(api, factory.id)).toEqual([
+			"#1 queued",
+			"#2 queued",
+			"#3 queued",
+		]);
+
+		const moved = await ok(move(api, factory.id, tasks(3), 0));
+		expect(moved.factory.tasks.map((entry) => entry.task.issue.number)).toEqual(
+			[3, 1, 2],
+		);
+		await ok(move(api, factory.id, tasks(1), 99));
+		expect(await states(api, factory.id)).toEqual([
+			"#3 queued",
+			"#2 queued",
+			"#1 queued",
+		]);
+		await ok(move(api, factory.id, tasks(1), 1));
+		await assign(api, tasks(4), agent.id);
+		expect(
+			await states(api, factory.id),
+			"a task assigned later joins the end",
+		).toEqual(["#3 queued", "#1 queued", "#2 queued", "#4 queued"]);
+		const stored = new BetterSqlite3(dbPath, { readonly: true });
+		const ranks = stored
+			.prepare("select task_id from factory_queue_ranks order by task_id")
+			.all()
+			.map((row) => (row as { task_id: string }).task_id);
+		stored.close();
+		expect(ranks, "only the two moved tasks have a stored place").toEqual(
+			[tasks(1), tasks(3)].sort(),
+		);
+
+		await setFactory(api, factory.id, { on: true });
+		expect(await drain(api, gateDir, 4)).toEqual(
+			[3, 1, 2, 4].map((number) => tasks(number)),
+		);
+		const finished = await move(api, factory.id, tasks(3), 0);
+		expect(finished.status).toBe(409);
+		expect((await errorOf(finished)).code).toBe("conflict");
+	},
+	timeout,
+);
+
+test(
+	"Stop cancels the run and the task leaves the factory until a person assigns it again, and then it is queued like a new task",
+	async () => {
+		const github = await gitHub([
+			ready(1, "Stopped while it works"),
+			ready(2, "Next in line"),
+			ready(3, "Blocked, then taken out"),
+			ready(4, "Taken out of the queue"),
+		]);
+		const { api, gateDir, server } = await serve(github);
+		const { agent, board, factory, tasks } = await factoryOn(api, server.url);
+		await setFactory(api, factory.id, { on: true });
+		for (const number of [1, 2, 4]) await assign(api, tasks(number), agent.id);
+		const first = await runOf(api, tasks(1));
+
+		const stopped = await ok(takeOut(api, factory.id, tasks(1)));
+		expect(
+			stopped.factory.tasks.map((entry) => entry.task.issue.number),
+		).not.toContain(1);
+		expect(
+			(await ok(api.runs[":runId"].$get({ param: { runId: first.id } }))).run
+				.state,
+		).toMatchObject({ kind: "failed", reason: "cancelled" });
+		const { tasks: onBoard } = await ok(
+			api.boards[":boardId"].$get({ param: { boardId: board.id } }),
+		);
+		expect(
+			onBoard.find((task) => task.id === tasks(1))?.agent,
+			"Stop unassigned the task",
+		).toBeUndefined();
+		const second = await runOf(api, tasks(2));
+		expect(await states(api, factory.id)).toEqual([
+			"#4 queued",
+			"#2 in_flight",
+		]);
+
+		await ok(takeOut(api, factory.id, tasks(4)));
+		expect(await states(api, factory.id)).toEqual(["#2 in_flight"]);
+		expect(
+			(await readFactory(api, factory.id)).readyWithoutAgent
+				.map((task) => task.issue.number)
+				.sort(),
+		).toEqual([1, 3, 4]);
+
+		await assign(api, tasks(1), agent.id);
+		expect(
+			await states(api, factory.id),
+			"assigned again, the stopped task is queued, not blocked",
+		).toEqual(["#1 queued", "#2 in_flight"]);
+		await release(gateDir, second.id);
+		const again = await until(async () => {
+			const found = (await listRuns(api)).find(
+				(r) => r.task?.id === tasks(1) && r.id !== first.id,
+			);
+			if (!found) throw new Error("not started again yet");
+			return found;
+		});
+		await ok(api.runs[":runId"].cancel.$post({ param: { runId: again.id } }));
+		await until(async () => {
+			expect(await states(api, factory.id)).toEqual([
+				"#1 blocked",
+				"#2 finished",
+			]);
+		});
+		await ok(takeOut(api, factory.id, tasks(1)));
+		expect(
+			await states(api, factory.id),
+			"a blocked task can be taken out too",
+		).toEqual(["#2 finished"]);
+		const done = await takeOut(api, factory.id, tasks(2));
+		expect(done.status).toBe(409);
+		expect(
+			(await listRuns(api)).filter((r) => r.state.kind === "running"),
+			"taking tasks out started nothing",
+		).toEqual([]);
+	},
+	timeout,
+);
+
+test(
+	"Pause all lets live runs finish, starts nothing new, keeps each queue's order, and a server on the same database honours it",
+	async () => {
+		const github = await gitHub([
+			ready(1, "Running when paused"),
+			ready(2, "Queued second"),
+			ready(3, "Moved first while paused"),
+			ready(4, "Assigned on the other server"),
+		]);
+		const { api, gateDir, server, dbPath } = await serve(github);
+		const { agent, factory, tasks } = await factoryOn(api, server.url);
+		await setFactory(api, factory.id, { on: true });
+		for (const number of [1, 2, 3]) await assign(api, tasks(number), agent.id);
+		const first = await runOf(api, tasks(1));
+
+		expect(await pause(api, true)).toEqual({ paused: true });
+		expect((await ok(api.factories.$get())).paused).toBe(true);
+		expect((await readFactory(api, factory.id)).state).toBe("paused");
+		await ok(move(api, factory.id, tasks(3), 0));
+		await release(gateDir, first.id);
+		await until(async () => {
+			expect(await states(api, factory.id)).toEqual([
+				"#3 queued",
+				"#2 queued",
+				"#1 finished",
+			]);
+		});
+		await delay(300);
+		expect(
+			(await listRuns(api)).map((r) => r.task?.id),
+			"nothing new started while paused",
+		).toEqual([tasks(1)]);
+
+		const other = await serve(github, dbPath);
+		await assign(other.api, tasks(4), agent.id);
+		await setFactory(other.api, factory.id, { runLimit: 2 });
+		await delay(300);
+		expect(
+			(await listRuns(other.api)).map((r) => r.task?.id),
+			"the other server's pickup read the pause from the database",
+		).toEqual([tasks(1)]);
+		await other.server.stop();
+
+		await pause(api, false);
+		const resumed = await runOf(api, tasks(3));
+		expect(resumed.state.kind).toBe("running");
+		expect([...(await states(api, factory.id))].sort()).toEqual([
+			"#1 finished",
+			"#2 in_flight",
+			"#3 in_flight",
+			"#4 queued",
+		]);
+	},
+	timeout,
+);
+
+test(
+	"while a factory is on, a label added on GitHub reaches the board without a click within one sync period, and pickup starts the task",
+	async () => {
+		const syncEveryMs = 1500;
+		const github = await gitHub([
+			{ number: 1, title: "Not ready yet", labels: [] },
+		]);
+		const { api, server } = await serve(github, tempDbPath(), syncEveryMs);
+		const { agent, board, factory, tasks } = await factoryOn(api, server.url);
+		await assign(api, tasks(1), agent.id);
+		const boardOf = async () =>
+			ok(api.boards[":boardId"].$get({ param: { boardId: board.id } }));
+		const syncedAt = (await boardOf()).board.lastSyncedAt;
+
+		const issue = github.issues("acme/api")[0];
+		if (!issue) throw new Error("no issue");
+		issue.labels = ["status: ready"];
+		await delay(syncEveryMs * 2);
+		expect(
+			(await boardOf()).board.lastSyncedAt,
+			"a board whose factory is off does not sync on the timer",
+		).toBe(syncedAt);
+
+		issue.labels = [];
+		await setFactory(api, factory.id, { on: true });
+		await until(async () => {
+			expect((await boardOf()).board.lastSyncedAt).not.toBe(syncedAt);
+		});
+		issue.labels = ["status: ready"];
+		const changedAt = Date.now();
+		await until(async () => {
+			const { tasks: onBoard } = await boardOf();
+			expect(onBoard.find((task) => task.id === tasks(1))?.status).toBe(
+				"ready",
+			);
+		});
+		expect(Date.now() - changedAt).toBeLessThan(syncEveryMs * 1.5);
+		expect(await runOf(api, tasks(1))).toMatchObject({
+			task: { factoryId: factory.id },
+		});
+	},
+	timeout,
+);
+
+test(
+	"the ledger records the switch, Pause all, each start and end, a retry, and a take-out, and the Inbox lists blocked and finished tasks",
+	async () => {
+		const github = await gitHub([
+			ready(1, "Finishes"),
+			ready(2, "Blocked, retried, then taken out"),
+			ready(3, "Stays blocked"),
+			ready(4, "Stopped while it works"),
+		]);
+		const { api, gateDir, server } = await serve(github);
+		const { agent, factory, tasks } = await factoryOn(api, server.url);
+		await ok(api.factories.limit.$put({ json: { runLimit: 3 } }));
+		await setFactory(api, factory.id, { on: true, runLimit: 3 });
+		for (const number of [1, 2, 3]) await assign(api, tasks(number), agent.id);
+		const one = await runOf(api, tasks(1));
+		const two = await runOf(api, tasks(2));
+		const three = await runOf(api, tasks(3));
+		await release(gateDir, one.id);
+		for (const run of [two, three]) {
+			await ok(api.runs[":runId"].cancel.$post({ param: { runId: run.id } }));
+		}
+		await until(async () => {
+			expect(await states(api, factory.id)).toEqual([
+				"#3 blocked",
+				"#2 blocked",
+				"#1 finished",
+			]);
+		});
+		await pause(api, true);
+		await ok(
+			api.factories[":factoryId"].tasks[":taskId"].retry.$post({
+				param: { factoryId: factory.id, taskId: tasks(2) },
+			}),
+		);
+		await ok(takeOut(api, factory.id, tasks(2)));
+		await pause(api, false);
+
+		const { ledger } = await ok(
+			api.factories[":factoryId"].ledger.$get({
+				param: { factoryId: factory.id },
+			}),
+		);
+		const lines = ledger.map((entry) =>
+			"task" in entry
+				? `${entry.kind} #${entry.task.ref.split("#")[1]}`
+				: entry.kind === "switched"
+					? `switched ${entry.on ? "on" : "off"}`
+					: `paused ${entry.paused}`,
+		);
+		expect(lines.slice(0, 4)).toEqual([
+			"paused false",
+			"taken_out #2",
+			"retried #2",
+			"paused true",
+		]);
+		expect([...lines].sort()).toEqual(
+			[
+				"paused false",
+				"taken_out #2",
+				"retried #2",
+				"paused true",
+				"blocked #2",
+				"blocked #3",
+				"finished #1",
+				"started #1",
+				"started #2",
+				"started #3",
+				"switched on",
+			].sort(),
+		);
+		expect(lines.at(-1)).toBe("switched on");
+		expect(ledger.find((entry) => entry.kind === "blocked")).toMatchObject({
+			reason: "cancelled",
+			agent: { name: "Scout" },
+			task: { title: expect.any(String) },
+		});
+
+		await assign(api, tasks(4), agent.id);
+		const four = await runOf(api, tasks(4));
+		await ok(takeOut(api, factory.id, tasks(4)));
+		await until(async () => {
+			const run = await ok(
+				api.runs[":runId"].$get({ param: { runId: four.id } }),
+			);
+			expect(run.run.state.kind).toBe("failed");
+		});
+		const after = (
+			await ok(
+				api.factories[":factoryId"].ledger.$get({
+					param: { factoryId: factory.id },
+				}),
+			)
+		).ledger.map((entry) =>
+			"task" in entry
+				? `${entry.kind} #${entry.task.ref.split("#")[1]}`
+				: entry.kind,
+		);
+		expect(after.slice(0, 2), "a Stop is a take-out, not a block").toEqual([
+			"taken_out #4",
+			"started #4",
+		]);
+		expect(after).not.toContain("blocked #4");
+
+		const inbox = await ok(api.factories.inbox.$get());
+		expect(
+			inbox.blocked.map((entry) => [entry.task.issue.number, entry.factory]),
+		).toEqual([[3, { id: factory.id, name: "Launch" }]]);
+		expect(inbox.finished.map((entry) => entry.task.issue.number)).toEqual([1]);
+	},
+	timeout,
+);

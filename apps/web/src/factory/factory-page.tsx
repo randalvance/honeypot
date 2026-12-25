@@ -9,6 +9,9 @@ import {
 	AgentAvatar,
 	BranchRef,
 	Button,
+	Conversation,
+	ConversationContent,
+	ConversationScrollButton,
 	cn,
 	DropdownMenu,
 	DropdownMenuContent,
@@ -25,10 +28,12 @@ import {
 	toast,
 	useIsMobile,
 } from "@primepaw/ui";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import {
+	ArrowDownIcon,
 	ArrowLeftIcon,
 	ArrowRightIcon,
+	ArrowUpIcon,
 	CircleAlertIcon,
 	CircleCheckIcon,
 	ExternalLinkIcon,
@@ -36,6 +41,7 @@ import {
 	RotateCcwIcon,
 	SettingsIcon,
 	ShieldQuestionIcon,
+	SquareIcon,
 	UserMinusIcon,
 	UserPlusIcon,
 } from "lucide-react";
@@ -43,6 +49,7 @@ import { Link, Navigate, useNavigate, useParams } from "react-router";
 import { BoardFrame } from "@/boards/boards-page";
 import { ticketRef, useNow } from "@/boards/parts";
 import { useAssign } from "@/boards/task-sheet";
+import { FactoryOverview } from "@/factory/factory-overview";
 import {
 	AskingNotes,
 	duration,
@@ -50,12 +57,16 @@ import {
 	failureWords,
 	slots,
 	TaskStateBadge,
+	useMove,
+	useRetry,
 	useSetFactory,
+	useTakeOut,
 } from "@/factory/parts";
 import { FactorySettingsSheet } from "@/factory/settings-sheet";
-import { ApiRequestError, client, unwrap } from "@/lib/api";
+import { ApiRequestError } from "@/lib/api";
 import { agentQueries, factoryQueries, projectQueries } from "@/lib/queries";
 import { FormError } from "@/projects/form-error";
+import { RunTranscript } from "@/runs/run-transcript";
 
 const sections: {
 	state: FactoryTaskState;
@@ -77,7 +88,13 @@ const sections: {
 	{ state: "finished", title: "Finished" },
 ];
 
-export function FactoryPage({ settings = false }: { settings?: boolean }) {
+export function FactoryPage({
+	settings = false,
+	overview = false,
+}: {
+	settings?: boolean;
+	overview?: boolean;
+}) {
 	const params = useParams();
 	const factoryId = params.factoryId as FactoryId | undefined;
 	const taskId = params.taskId as TaskId | undefined;
@@ -122,6 +139,7 @@ export function FactoryPage({ settings = false }: { settings?: boolean }) {
 			factory={factory.data}
 			taskId={taskId}
 			settingsOpen={settings}
+			overview={overview}
 		/>
 	);
 }
@@ -130,10 +148,12 @@ function FactoryView({
 	factory,
 	taskId,
 	settingsOpen,
+	overview,
 }: {
 	factory: FactoryDetail;
 	taskId?: TaskId;
 	settingsOpen: boolean;
+	overview: boolean;
 }) {
 	useNow();
 	const navigate = useNavigate();
@@ -207,9 +227,37 @@ function FactoryView({
 			</PageHeader>
 
 			<div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b px-4 py-1.5 text-xs text-muted-foreground">
+				<nav aria-label="Factory views" className="-my-1.5 flex gap-1">
+					{[
+						{ to: `${base}/overview`, label: "Overview", active: overview },
+						{ to: base, label: "Tasks", active: !overview },
+					].map((tab) => (
+						<Link
+							key={tab.label}
+							to={tab.to}
+							aria-current={tab.active ? "page" : undefined}
+							className={cn(
+								"border-b-2 px-2 py-1.5 text-xs font-medium hover:text-foreground",
+								tab.active
+									? "border-primary text-foreground"
+									: "border-transparent",
+							)}
+						>
+							{tab.label}
+						</Link>
+					))}
+				</nav>
 				<Link to={`/boards/${factory.board.id}`} className="hover:underline">
 					{name} board
 				</Link>
+				{factory.state === "paused" && (
+					<span className="text-foreground" role="status">
+						Every factory is paused. Runs at work finish; nothing new starts.{" "}
+						<Link to="/factory" className="text-link underline">
+							Resume on Factory
+						</Link>
+					</span>
+				)}
 				{factory.state === "at_limit" && (
 					<span className="text-foreground" role="status">
 						{factory.live >= factory.runLimit
@@ -226,101 +274,118 @@ function FactoryView({
 
 			<AskingNotes asking={factory.asking} projects={projects.data ?? []} />
 
-			<div className="flex min-h-0 flex-1">
-				<nav
-					aria-label="Tasks"
-					className={cn(
-						"min-h-0 overflow-y-auto",
-						narrow ? "flex-1" : "w-[400px] shrink-0 border-r",
-					)}
-				>
-					{sections.map((section) => {
-						const entries = factory.tasks.filter(
-							(entry) => entry.state === section.state,
-						);
-						if (entries.length === 0 && section.state !== "queued") return null;
-						return (
-							<section
-								key={section.state}
-								aria-labelledby={`sec-${section.state}`}
-								className="border-b px-3 py-3"
-							>
-								<div className="mb-2 flex items-baseline gap-2 px-1">
-									<h2
-										id={`sec-${section.state}`}
-										className="text-sm font-medium"
-									>
-										{section.title}
-									</h2>
-									<span className="text-xs text-muted-foreground tabular-nums">
-										{entries.length}
-									</span>
-								</div>
-								{section.hint && entries.length > 0 && (
-									<p className="mb-2 px-1 text-xs text-muted-foreground">
-										{section.hint}
-									</p>
-								)}
-								{entries.length === 0 ? (
-									<p className="px-1 text-xs text-muted-foreground">
-										Nothing queued. Assign an agent to a ready task and it lands
-										here.
-									</p>
-								) : (
-									<ol className="flex flex-col gap-1.5">
-										{entries.map((entry, index) => (
-											<TaskRow
-												key={entry.task.id}
-												entry={entry}
-												position={
-													section.state === "queued" ? index : undefined
-												}
-												selected={entry.task.id === taskId}
-												onOpen={() => open(entry.task.id)}
-											/>
-										))}
-									</ol>
-								)}
-							</section>
-						);
-					})}
-					<ReadyWithoutAgent factory={factory} />
-				</nav>
-
-				{narrow ? (
-					<Sheet
-						open={selected !== undefined}
-						onOpenChange={(next) => !next && open()}
-					>
-						<SheetContent
-							className="w-full gap-0 p-0 data-[side=right]:sm:max-w-xl"
-							aria-describedby={undefined}
-						>
-							<SheetHeader className="sr-only">
-								<SheetTitle>
-									{selected
-										? `${ticketRef(selected.task)} ${selected.task.title}`
-										: "Task"}
-								</SheetTitle>
-							</SheetHeader>
-							{selected && <TaskPane factory={factory} entry={selected} />}
-						</SheetContent>
-					</Sheet>
-				) : (
-					<section
-						aria-label="Task"
-						className="flex min-h-0 min-w-0 flex-1 flex-col"
-					>
-						{selected ? (
-							<TaskPane factory={factory} entry={selected} />
-						) : (
-							<div className="m-auto max-w-sm p-6 text-center text-sm text-muted-foreground">
-								Pick a task to see its run here.
-							</div>
+			{overview ? (
+				<FactoryOverview factory={factory} allLimit={allLimit} />
+			) : (
+				<div className="flex min-h-0 flex-1">
+					<nav
+						aria-label="Tasks"
+						className={cn(
+							"min-h-0 overflow-y-auto",
+							narrow ? "flex-1" : "w-[400px] shrink-0 border-r",
 						)}
-					</section>
-				)}
-			</div>
+					>
+						{sections.map((section) => {
+							const entries = factory.tasks.filter(
+								(entry) => entry.state === section.state,
+							);
+							if (entries.length === 0 && section.state !== "queued")
+								return null;
+							return (
+								<section
+									key={section.state}
+									aria-labelledby={`sec-${section.state}`}
+									className="border-b px-3 py-3"
+								>
+									<div className="mb-2 flex items-baseline gap-2 px-1">
+										<h2
+											id={`sec-${section.state}`}
+											className="text-sm font-medium"
+										>
+											{section.title}
+										</h2>
+										<span className="text-xs text-muted-foreground tabular-nums">
+											{entries.length}
+										</span>
+									</div>
+									{section.hint && entries.length > 0 && (
+										<p className="mb-2 px-1 text-xs text-muted-foreground">
+											{section.hint}
+										</p>
+									)}
+									{entries.length === 0 ? (
+										<p className="px-1 text-xs text-muted-foreground">
+											Nothing queued. Assign an agent to a ready task and it
+											lands here.
+										</p>
+									) : (
+										<ol className="flex flex-col gap-1.5">
+											{entries.map((entry, index) => (
+												<TaskRow
+													key={entry.task.id}
+													factoryId={factory.id}
+													entry={entry}
+													position={
+														section.state === "queued" ? index : undefined
+													}
+													queueLength={queue.length}
+													selected={entry.task.id === taskId}
+													onOpen={() => open(entry.task.id)}
+												/>
+											))}
+										</ol>
+									)}
+								</section>
+							);
+						})}
+						<ReadyWithoutAgent factory={factory} />
+					</nav>
+
+					{narrow ? (
+						<Sheet
+							open={selected !== undefined}
+							onOpenChange={(next) => !next && open()}
+						>
+							<SheetContent
+								className="w-full gap-0 p-0 data-[side=right]:sm:max-w-xl"
+								aria-describedby={undefined}
+							>
+								<SheetHeader className="sr-only">
+									<SheetTitle>
+										{selected
+											? `${ticketRef(selected.task)} ${selected.task.title}`
+											: "Task"}
+									</SheetTitle>
+								</SheetHeader>
+								{selected && (
+									<TaskPane
+										factory={factory}
+										entry={selected}
+										onGone={() => open()}
+									/>
+								)}
+							</SheetContent>
+						</Sheet>
+					) : (
+						<section
+							aria-label="Task"
+							className="flex min-h-0 min-w-0 flex-1 flex-col"
+						>
+							{selected ? (
+								<TaskPane
+									factory={factory}
+									entry={selected}
+									onGone={() => open()}
+								/>
+							) : (
+								<div className="m-auto max-w-sm p-6 text-center text-sm text-muted-foreground">
+									Pick a task to see its run here.
+								</div>
+							)}
+						</section>
+					)}
+				</div>
+			)}
 
 			<FactorySettingsSheet
 				factory={factory}
@@ -333,16 +398,21 @@ function FactoryView({
 }
 
 function TaskRow({
+	factoryId,
 	entry,
 	position,
+	queueLength,
 	selected,
 	onOpen,
 }: {
+	factoryId: FactoryId;
 	entry: FactoryTask;
 	position?: number;
+	queueLength: number;
 	selected: boolean;
 	onOpen: () => void;
 }) {
+	const move = useMove(factoryId);
 	const { task, run } = entry;
 	const agent = run?.agent ?? task.agent;
 	const badge =
@@ -360,7 +430,7 @@ function TaskRow({
 	return (
 		<li
 			className={cn(
-				"rounded-lg border bg-card",
+				"flex rounded-lg border bg-card",
 				selected && "border-primary ring-1 ring-primary",
 			)}
 		>
@@ -368,7 +438,7 @@ function TaskRow({
 				type="button"
 				onClick={onOpen}
 				aria-current={selected ? "true" : undefined}
-				className="flex w-full min-w-0 flex-col gap-1.5 rounded-lg px-3 py-2.5 text-left outline-none hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring"
+				className="flex w-full min-w-0 flex-1 flex-col gap-1.5 rounded-lg px-3 py-2.5 text-left outline-none hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring"
 			>
 				<span className="flex flex-wrap items-center gap-2">
 					<span className="font-mono text-xs text-muted-foreground">
@@ -390,6 +460,30 @@ function TaskRow({
 					)}
 				</span>
 			</button>
+			{position !== undefined && queueLength > 1 && (
+				<div className="flex flex-col justify-center gap-0.5 pr-1.5">
+					<Button
+						variant="ghost"
+						size="icon"
+						className="size-7"
+						disabled={position === 0 || move.isPending}
+						onClick={() => move.mutate({ entry, to: position - 1 })}
+						aria-label={`Move ${ticketRef(task)} up`}
+					>
+						<ArrowUpIcon />
+					</Button>
+					<Button
+						variant="ghost"
+						size="icon"
+						className="size-7"
+						disabled={position === queueLength - 1 || move.isPending}
+						onClick={() => move.mutate({ entry, to: position + 1 })}
+						aria-label={`Move ${ticketRef(task)} down`}
+					>
+						<ArrowDownIcon />
+					</Button>
+				</div>
+			)}
 		</li>
 	);
 }
@@ -461,16 +555,19 @@ function ReadyWithoutAgent({ factory }: { factory: FactoryDetail }) {
 	);
 }
 
-/** One task: the brief its run got, where its run stands, and what it needs from the owner. */
+/** One task: the brief its run got, its run's transcript, and what it needs from the owner. */
 function TaskPane({
 	factory,
 	entry,
+	onGone,
 }: {
 	factory: FactoryDetail;
 	entry: FactoryTask;
+	onGone: () => void;
 }) {
 	const { task, run } = entry;
 	const agent = run?.agent ?? task.agent;
+	const takeOut = useTakeOut(factory.id, onGone);
 	return (
 		<div className="flex min-h-0 flex-1 flex-col">
 			<header className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b px-4 py-3">
@@ -488,8 +585,8 @@ function TaskPane({
 						: `${agent?.name ?? "No agent"} · no run yet`}
 				</span>
 			</header>
-			<div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
-				<div className="mx-auto flex max-w-2xl flex-col gap-4">
+			<Conversation className="min-h-0 flex-1">
+				<ConversationContent className="mx-auto w-full max-w-2xl gap-4 px-4 py-4">
 					<div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
 						<a
 							href={task.issue.url}
@@ -513,9 +610,15 @@ function TaskPane({
 							<p className="text-sm whitespace-pre-wrap">{run.brief}</p>
 						</section>
 					)}
-					<TaskEnd factory={factory} entry={entry} />
-				</div>
-			</div>
+					{run && entry.state !== "queued" && (
+						<section aria-label="Transcript" className="flex flex-col gap-4">
+							<RunTranscript run={run} onStop={() => takeOut.mutate(entry)} />
+						</section>
+					)}
+					<TaskEnd factory={factory} entry={entry} takeOut={takeOut} />
+				</ConversationContent>
+				<ConversationScrollButton />
+			</Conversation>
 		</div>
 	);
 }
@@ -523,30 +626,28 @@ function TaskPane({
 function TaskEnd({
 	factory,
 	entry,
+	takeOut,
 }: {
 	factory: FactoryDetail;
 	entry: FactoryTask;
+	takeOut: ReturnType<typeof useTakeOut>;
 }) {
-	const assign = useAssign();
-	const retry = useMutation({
-		mutationFn: () =>
-			unwrap(
-				client.api.factories[":factoryId"].tasks[":taskId"].retry.$post({
-					param: { factoryId: factory.id, taskId: entry.task.id },
-				}),
-			),
-		onSuccess: () =>
-			toast(`${ticketRef(entry.task)} is first in the queue`, {
-				description:
-					"Pickup starts a new run on a new branch when a slot frees.",
-			}),
-		onError: (error) => toast.error(error.message),
-	});
+	const retry = useRetry(factory.id);
 	const runLink = entry.run && (
 		<Button variant="outline" size="sm" asChild>
 			<Link to={`/runs/${entry.run.id}`}>
 				Open the run <ArrowRightIcon />
 			</Link>
+		</Button>
+	);
+	const stop = (
+		<Button
+			variant="ghost"
+			size="sm"
+			disabled={takeOut.isPending}
+			onClick={() => takeOut.mutate(entry)}
+		>
+			<SquareIcon /> Stop
 		</Button>
 	);
 
@@ -563,7 +664,9 @@ function TaskEnd({
 							: `${ordinal(position + 1)} in line.`}{" "}
 						{!factory.on
 							? "The factory is off, so nothing starts until you turn it on."
-							: "Pickup starts it when a slot frees."}
+							: factory.state === "paused"
+								? "Every factory is paused, so nothing starts until you resume."
+								: "Pickup starts it when a slot frees."}
 					</p>
 					{entry.run && (
 						<p className="mt-1 text-xs text-muted-foreground">
@@ -574,13 +677,14 @@ function TaskEnd({
 						variant="outline"
 						size="sm"
 						className="mt-2"
-						disabled={assign.isPending}
-						onClick={() =>
-							assign.mutate({ taskId: entry.task.id, agentId: null })
-						}
+						disabled={takeOut.isPending}
+						onClick={() => takeOut.mutate(entry)}
 					>
-						<UserMinusIcon /> Unassign, take it out of the queue
+						<UserMinusIcon /> Take it out of the factory
 					</Button>
+					<p className="mt-1 text-xs text-muted-foreground">
+						This unassigns it. Assign it again to queue it.
+					</p>
 				</section>
 			);
 		}
@@ -588,7 +692,10 @@ function TaskEnd({
 			return (
 				<div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
 					<Spinner className="size-4" /> {entry.run.agent.name} is working
-					<span className="ml-auto">{runLink}</span>
+					<span className="ml-auto flex gap-2">
+						{stop}
+						{runLink}
+					</span>
 				</div>
 			);
 		case "waiting":
@@ -602,16 +709,12 @@ function TaskEnd({
 							</h3>
 							<p className="text-xs text-muted-foreground">
 								It asked before an action, and holds this factory's slot until
-								you answer on the run's page or in the Inbox.
+								you answer above. Stop task cancels the run and takes the task
+								out of the factory.
 							</p>
 						</div>
 					</div>
-					<div className="mt-2 flex flex-wrap gap-2">
-						{runLink}
-						<Button variant="ghost" size="sm" asChild>
-							<Link to="/inbox">Inbox</Link>
-						</Button>
-					</div>
+					<div className="mt-2 flex flex-wrap gap-2">{runLink}</div>
 				</section>
 			);
 		case "blocked": {
@@ -630,7 +733,7 @@ function TaskEnd({
 						<Button
 							size="sm"
 							disabled={retry.isPending}
-							onClick={() => retry.mutate()}
+							onClick={() => retry.mutate(entry)}
 						>
 							<RotateCcwIcon /> Retry
 						</Button>
@@ -639,7 +742,17 @@ function TaskEnd({
 						Retry puts the task first in the queue. Pickup starts a new run on a
 						new branch when a slot frees. Nothing retries by itself.
 					</p>
-					<div className="mt-2">{runLink}</div>
+					<div className="mt-2 flex flex-wrap gap-2">
+						{runLink}
+						<Button
+							variant="ghost"
+							size="sm"
+							disabled={takeOut.isPending}
+							onClick={() => takeOut.mutate(entry)}
+						>
+							<UserMinusIcon /> Take it out of the factory
+						</Button>
+					</div>
 				</section>
 			);
 		}

@@ -2,12 +2,13 @@ import { sql } from "drizzle-orm";
 import {
 	check,
 	integer,
+	real,
 	sqliteTable,
 	text,
 	uniqueIndex,
 } from "drizzle-orm/sqlite-core";
-import type { BoardId } from "../boards/model.ts";
-import { boards } from "../boards/schema.ts";
+import type { BoardId, TaskId } from "../boards/model.ts";
+import { boards, tasks } from "../boards/schema.ts";
 import type { RunId } from "../runs/model.ts";
 import { runs } from "../runs/schema.ts";
 import type { FactoryId } from "./model.ts";
@@ -34,12 +35,37 @@ export const factorySettings = sqliteTable(
 	{
 		id: integer("id").primaryKey(),
 		runLimit: integer("run_limit").notNull(),
+		/** Pause all: no factory starts a run while it is set. */
+		paused: integer("paused", { mode: "boolean" }).notNull().default(false),
 	},
 	(t) => [check("factory_settings_one_row", sql`${t.id} = 1`)],
 );
 
 /** A person retried the task whose factory run this is. The task waits first in the queue until pickup starts it again. */
 export const factoryRetries = sqliteTable("factory_retries", {
+	runId: text("run_id")
+		.$type<RunId>()
+		.primaryKey()
+		.references(() => runs.id),
+	at: text("at").notNull(),
+});
+
+/**
+ * Where a person put a queued task, or where Retry put it. A row counts only while the task's newest assignment is
+ * the one in `assignedSeq`, the id of its `assigned` activity entry. `rank` shares one scale with that id, which
+ * orders every task nobody moved, so the row needs no rank for any other task.
+ */
+export const factoryQueueRanks = sqliteTable("factory_queue_ranks", {
+	taskId: text("task_id")
+		.$type<TaskId>()
+		.primaryKey()
+		.references(() => tasks.id),
+	assignedSeq: integer("assigned_seq").notNull(),
+	rank: real("rank").notNull(),
+});
+
+/** A person took the task out of its factory while this was its newest factory run. A failed run with a row no longer blocks the task, so assigning it again queues it. */
+export const factoryTakeOuts = sqliteTable("factory_take_outs", {
 	runId: text("run_id")
 		.$type<RunId>()
 		.primaryKey()

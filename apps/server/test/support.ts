@@ -31,12 +31,14 @@ export async function startFresh(
 		skillsDir = join(dirname(dbPath), "skills"),
 		workspaceDir = join(dirname(dbPath), "workspace"),
 		runtime = { kind: "stub" },
+		syncEveryMs,
 	}: {
 		port?: number;
 		github?: GitHubConfig;
 		skillsDir?: string;
 		workspaceDir?: string;
 		runtime?: RuntimeConfig;
+		syncEveryMs?: number;
 	} = {},
 ) {
 	vi.resetModules();
@@ -48,6 +50,7 @@ export async function startFresh(
 		workspaceDir,
 		github,
 		runtime,
+		...(syncEveryMs === undefined ? {} : { syncEveryMs }),
 	});
 	onTestFinished(() => server.stop());
 	return server;

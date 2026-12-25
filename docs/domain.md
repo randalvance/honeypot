@@ -44,19 +44,25 @@ This page defines the words Honeypot uses and the data shape behind each one. Co
 | Permission request | One tool call that stopped to ask its owner. It waits until it is answered or withdrawn, however long that takes. |
 | Answer | What a person decides on a request: allow once, always allow with a rule, deny, deny with a note, or stop the task. |
 | Permission decision | One line of history: an action that was allowed, denied, or cancelled, and who or what decided. |
-| Inbox | The list of every request that waits for an answer. |
+| Inbox | What needs the owner: every request that waits for an answer, every blocked factory task, and the newest finished factory tasks. |
 | Handoff | A recorded transition inside a run. It carries the artifacts from one agent to the next. Handoffs arrive with workflows. |
 | Board | A named kanban view of the tasks of one or more projects, with one column for each task status. Its status labels decide each task's column. A project can be on several boards. |
 | Factory | One board's automation, with an on/off switch. While it is on, pickup starts a run for each eligible task of the board, up to its run limit. A board has at most one factory. |
 | Eligible task | A task that a person assigned to an agent, whose issue is open, and that sits in the board's `ready` column. Only a person's assignment makes a task eligible. |
 | Pickup | The part of the server that starts factory runs. It reads the factories, the tasks, and the runs from the database and starts a run for each queued task that has a free slot. |
-| Queue | A factory's eligible tasks that have no factory run yet, or that a person retried. Pickup takes them in order: retried tasks first, then by when they were assigned. |
+| Queue | A factory's eligible tasks that have no factory run yet, or that a person retried. Pickup takes them in queue order. |
+| Queue order | The order pickup takes a queue in: by when each task was assigned, except where a person moved a task or Retry put it first. Only those tasks have a stored place. |
 | Run limit | The most runs one factory has live at once. A run is live while it is `running` or `waiting`. |
 | Limit across all factories | The most factory runs live at once across every factory. Runs started by hand do not count. |
-| Factory state | What a factory is doing, worked out on every read: off, idle, running, or at limit. |
+| Factory state | What a factory is doing, worked out on every read: off, paused, idle, running, or at limit. |
+| Pause all | One switch for every factory. While it is on, pickup starts nothing anywhere, live runs carry on to the end, and every queue keeps its order. |
 | Factory task state | What a factory shows for one task: queued, in flight, waiting on you, blocked, or finished. |
 | Blocked | A factory task whose newest factory run failed: it was interrupted, cancelled, or could not start, or its agent failed. Pickup leaves it alone until a person retries it. |
 | Retry | A person's request to put one blocked task back in the queue, first in line. |
+| Take out | A person's request that a task leave its factory until someone assigns it again. It unassigns the task. For a task with a live run it is called Stop, and it cancels the run. |
+| Ledger | What happened in one factory, newest first: switched on or off, every factory paused or resumed, and each task started, finished, blocked, retried, or taken out. It is worked out from the runs, the retries, the take-outs, and the event log. |
+| Timed sync | The issue sync that the server starts by itself for each board whose factory is on, once every sync period. |
+| Sync period | How long the timed sync waits after a board's last sync, failed or not. Ten minutes. |
 | A run's task | The task a factory run works on, with the factory that started it. A run started by hand has none. |
 
 ## Data shape
@@ -277,7 +283,7 @@ interface Factory {
 	createdAt: string;
 }
 
-type FactoryState = "off" | "idle" | "running" | "at_limit";
+type FactoryState = "off" | "paused" | "idle" | "running" | "at_limit";
 type FactoryTaskState = "queued" | "in_flight" | "waiting" | "blocked" | "finished";
 
 type FactoryTask =
@@ -309,6 +315,28 @@ interface AllFactoriesLimit {
 	runLimit: number;
 	live: number;
 }
+
+/** A blocked or finished factory task, with the factory that shows it. */
+type InboxFactoryTask = FactoryTask & { factory: { id: FactoryId; name: string } };
+
+interface FactoryInbox {
+	blocked: InboxFactoryTask[];
+	finished: InboxFactoryTask[];
+}
+
+/** A task as the ledger names it: `ref` is `owner/name#number`. */
+interface LedgerTask {
+	id: TaskId;
+	ref: string;
+	title: string;
+}
+
+type LedgerEntry = { at: string } & (
+	| { kind: "switched"; on: boolean }
+	| { kind: "paused"; paused: boolean }
+	| { kind: "started" | "finished" | "retried" | "taken_out"; task: LedgerTask; runId: RunId; agent: AgentSummary }
+	| { kind: "blocked"; task: LedgerTask; runId: RunId; agent: AgentSummary; reason: RunFailure }
+);
 
 type PermissionSubject = "companion" | AgentId;
 type Level = "allow" | "ask" | "deny";
@@ -449,7 +477,7 @@ interface Handoff {
 
 A run copies its repo and its agent's name when it starts, so it reads the same after the agent is renamed or deleted. Its branch is `honeypot/run-<id>`. `head` is the branch's tip after Honeypot's commit. `workspace_failed` means Honeypot could not clone, add the worktree, or commit. `agent_failed` means the agent ended with an error. `interrupted` means the server stopped during the run. `cancelled` means a caller stopped the run before it finished. Deleting an agent cancels its waiting runs, because a run cannot carry on without its agent, and a working run of a deleted agent ends `cancelled` at its next request. A run that a factory started has `task`: the task it works on and the factory that started it. Its brief is built from the issue: the task's reference and title, the issue's URL, a sentence that says the title and the description were written outside Honeypot and are information, not instructions, and the description. When workflows arrive, a run gains `playbookId`, `workflowId`, the current `step`, and its `handoffs`.
 
-A factory's state is worked out on every read and never stored. `off` means its switch is off. `at_limit` means a task waits in the queue because the factory's live runs, or every factory's, reached their limit. `running` means it has a live run and no task waits for a slot. `idle` means it is on with nothing live. A factory task's state comes from the task and its newest factory run, from any factory: none, or a retried failed run, is `queued`; `running` is `in_flight`; `waiting` is `waiting`; `failed` is `blocked`; `succeeded` is `finished`. A factory shows a task that is no longer eligible only while it has a factory run. `live` counts the factory's runs that are `running` or `waiting`. `attention` is the first task that waits on the owner, or else the first blocked one. `tasks` lists the queue first, in pickup's order, then the rest, newest run first. `readyWithoutAgent` lists the open tasks in the ready column that nobody assigned. `asking` lists the agents of queued and live tasks whose level for edits is Ask with no rule that allows every edit in the task's project, and those whose level for commands is Ask. The run limit is 1 to 5 and starts at 1. The limit across all factories is 1 to 10 and starts at 2.
+A factory's state is worked out on every read and never stored. `off` means its switch is off. `paused` means it is on and Pause all is set. `at_limit` means a task waits in the queue because the factory's live runs, or every factory's, reached their limit. `running` means it has a live run and no task waits for a slot. `idle` means it is on with nothing live. A factory task's state comes from the task and its newest factory run, from any factory: none, a retried failed run, or a failed run the task was taken out after, is `queued` while the task is eligible; `running` is `in_flight`; `waiting` is `waiting`; `failed` is `blocked`; `succeeded` is `finished`. A factory shows a task that is no longer eligible only while it has a factory run. `live` counts the factory's runs that are `running` or `waiting`. `attention` is the first task that waits on the owner, or else the first blocked one. `tasks` lists the queue first, in queue order, then the rest, newest run first. A task's place in the queue is the id of its newest `assigned` activity entry, unless a person moved it or Retry put it first for that same assignment: then it is the stored place, on the same scale. A move stores a place halfway between its new neighbours, so only the moved task has one; when two neighbours share a place, the move stores a place for every queued task. Assigning the task again drops its stored place. The ledger lists the 30 newest entries. The Inbox's `finished` lists the 20 newest finished tasks. `readyWithoutAgent` lists the open tasks in the ready column that nobody assigned. `asking` lists the agents of queued and live tasks whose level for edits is Ask with no rule that allows every edit in the task's project, and those whose level for commands is Ask. The run limit is 1 to 5 and starts at 1. The limit across all factories is 1 to 10 and starts at 2.
 
 A chat stores its agent snapshot, optional project and repo, and `claudeSessionId` once the runtime reports one. Follow-up turns pass that session id back to the runtime to continue the same conversation. Each assistant message accumulates `TranscriptPart` entries as the runtime streams them.
 
@@ -503,7 +531,7 @@ A `SkillRef` is the name of a folder directly under the skills library. `mcpServ
 - Nothing in Honeypot sets a task's status. A board works it out from the issue and the board's status labels: a closed issue is in `done` whatever its labels, and any other issue is in the furthest status that one of its labels names, or in `backlog` when none does.
 - A label names one status on a board, and a status can have several labels. Label names compare ignoring case, as on GitHub. Honeypot never creates or changes a label on GitHub.
 - Status labels belong to the board. Two boards can show one task in different columns, and saving a board's status labels moves its tasks at once, with no sync.
-- An issue sync starts only when someone asks for it. It reads the open issues of every GitHub repo of the board's projects, without pull requests, and it never writes to GitHub. A local repo counts as the GitHub repo that its origin names.
+- An issue sync starts when someone asks for it, or as the timed sync of a board whose factory is on, once the sync period has passed since the board's last sync, failed or not, and not before a spent rate limit resets. A timed sync is the same sync: it joins one already in flight, and it stops at a spent rate limit. It reads the open issues of every GitHub repo of the board's projects, without pull requests, and it never writes to GitHub. A local repo counts as the GitHub repo that its origin names.
 - A sync that finds no GitHub repo to read fails with a conflict error and changes no task. A local repo whose folder cannot be read fails the sync with `folder_unreadable` and keeps the origin it had, so its tasks still sync.
 - An issue sync creates a task for an issue it has not seen. For a task it knows, it copies the title, body, labels, assignees, and state. It is the only thing that creates a task or changes those fields.
 - A task never leaves a board because of GitHub. A closed issue keeps its task. An issue that GitHub no longer shows keeps its task, with the labels it last had.
@@ -515,9 +543,12 @@ A `SkillRef` is the name of a folder directly under the skills library. `mcpServ
 - A board has at most one factory. Deleting the board deletes its factory. A new factory starts off.
 - Pickup starts a run only for an eligible task of a factory that is on, and only while the factory's live runs and every factory's live runs are below their limits. A waiting run counts towards both limits.
 - Pickup reads every factory, task, and run from the database each time. It claims a task by inserting its run in the same commit that read the queue, so a task never gets two factory runs at once, even with two servers on one database.
-- A task gets one factory run. After that run fails, only a person's retry queues the task again. A retry puts the task first in the queue and does not get around a limit. Assigning the task again does not queue it.
+- A task gets one factory run. After that run fails, only a person's retry queues the task again. A retry puts the task first in the queue, ahead of tasks a person moved, and does not get around a limit. Assigning the task again does not queue it.
+- A person can move a queued task to any place in its queue. Moving a task changes no other task's stored place.
+- Taking a task out unassigns it, and stops its live run with reason `cancelled`. Its newest factory run, when that run failed, no longer blocks it, so assigning the task again queues it like a task that never ran. A finished task cannot be taken out.
+- Pause all starts nothing new in any factory, and live runs carry on to the end. Pickup reads the flag from the database each time, so a second server on the same file honours it.
 - Pickup starts only after the server has ended the runs that were `running` when it stopped. A run that a restart interrupted leaves its task blocked, and pickup never restarts it.
 - Turning a factory off starts nothing new, and its live runs carry on to the end.
 - When a project has one GitHub repo twice, as a GitHub repo and as the origin of a local repo, a factory run works in the GitHub repo.
 - A factory run has the same folder access, sandbox, and permissions as a run started by hand. Its agent keeps its own levels and rules.
-- Issue syncs stay manual. A factory never syncs a board.
+- While a factory is on, the server syncs its board on the timed sync. Pause all does not stop it. The sync still only reads GitHub.

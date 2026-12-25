@@ -43,10 +43,16 @@ export const ServerEvent = z.discriminatedUnion("type", [
 		projectId: ProjectId,
 		agentId: AgentId.optional(),
 	}),
-	/** A factory was made, switched, or given a new run limit, or a person retried one of its tasks. Unset `factoryId`: the limit across every factory changed. */
+	/**
+	 * A factory was made, switched, or given a new run limit, or a person retried, moved, or took out one of its tasks.
+	 * Unset `factoryId`: the limit across every factory changed, or a person paused or resumed every factory. `on` is
+	 * set when the factory's switch changed, and `paused` when Pause all did. The factory's ledger reads both.
+	 */
 	z.object({
 		type: z.literal("factory.changed"),
 		factoryId: FactoryId.optional(),
+		on: z.boolean().optional(),
+		paused: z.boolean().optional(),
 	}),
 	/** The levels or rules of the companion or one agent changed. */
 	z.object({

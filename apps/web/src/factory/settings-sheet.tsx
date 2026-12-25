@@ -161,10 +161,14 @@ export function FactorySettingsSheet({
 						</p>
 					</div>
 
+					<p className="text-xs text-muted-foreground">
+						While the factory is on, its board syncs from GitHub every 10
+						minutes by itself. Pause all factories is on the Factory page.
+					</p>
+
 					<div className="rounded-lg border border-dashed px-3 py-2.5 text-xs text-muted-foreground">
 						<p className="mb-1 font-medium">Later</p>
 						<ul className="list-disc space-y-0.5 pl-4">
-							<li>Reorder the queue, pause every factory, a timed sync</li>
 							<li>Pull requests from finished branches</li>
 							<li>Steps and review loops</li>
 						</ul>

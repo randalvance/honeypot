@@ -34,7 +34,12 @@ import {
 import { Link, useNavigate } from "react-router";
 import { BoardFrame } from "@/boards/boards-page";
 import { ticketRef } from "@/boards/parts";
-import { FactoryStateBadge, slots, useSetFactory } from "@/factory/parts";
+import {
+	FactoryStateBadge,
+	slots,
+	useSetFactory,
+	useSetPaused,
+} from "@/factory/parts";
 import { client, unwrap } from "@/lib/api";
 import { boardQueries, factoryQueries } from "@/lib/queries";
 import { FormError } from "@/projects/form-error";
@@ -70,7 +75,7 @@ export function FactoryListPage() {
 			? undefined
 			: [
 					`${factories.length} ${factories.length === 1 ? "factory" : "factories"}`,
-					`${running} running`,
+					list.data?.paused ? "all paused" : `${running} running`,
 					waiting > 0 && `${waiting} waiting on you`,
 					`${limit.live} of ${limit.runLimit} runs across all factories`,
 				]
@@ -160,33 +165,62 @@ export function FactoryListPage() {
 						</EmptyContent>
 					</Empty>
 				) : (
-					<ul
-						aria-label="Factories"
-						className="mx-auto grid max-w-6xl gap-4 p-4 lg:grid-cols-2"
-					>
-						{factories.map((factory) => (
-							<li key={factory.id} className="min-w-0">
-								<FactoryCard factory={factory} />
-							</li>
-						))}
-						{free.length > 0 && (
-							<li className="flex flex-col justify-center gap-3 rounded-xl border border-dashed p-5">
-								<h2 className="flex items-center gap-2 text-sm font-medium">
-									<PlusIcon className="size-4" /> New factory
-								</h2>
-								<p className="text-xs text-muted-foreground">
-									A factory works one board. These boards have none yet:
-								</p>
-								<BoardChips
-									boards={free}
-									onPick={(id) => newFactory.mutate(id)}
-								/>
-							</li>
-						)}
-					</ul>
+					<>
+						<div className="mx-auto max-w-6xl px-4 pt-4">
+							<PauseAll paused={list.data.paused} />
+						</div>
+						<ul
+							aria-label="Factories"
+							className="mx-auto grid max-w-6xl gap-4 p-4 lg:grid-cols-2"
+						>
+							{factories.map((factory) => (
+								<li key={factory.id} className="min-w-0">
+									<FactoryCard factory={factory} />
+								</li>
+							))}
+							{free.length > 0 && (
+								<li className="flex flex-col justify-center gap-3 rounded-xl border border-dashed p-5">
+									<h2 className="flex items-center gap-2 text-sm font-medium">
+										<PlusIcon className="size-4" /> New factory
+									</h2>
+									<p className="text-xs text-muted-foreground">
+										A factory works one board. These boards have none yet:
+									</p>
+									<BoardChips
+										boards={free}
+										onPick={(id) => newFactory.mutate(id)}
+									/>
+								</li>
+							)}
+						</ul>
+					</>
 				)}
 			</div>
 		</BoardFrame>
+	);
+}
+
+function PauseAll({ paused }: { paused: boolean }) {
+	const setPaused = useSetPaused();
+	return (
+		<div className="flex items-center gap-3 rounded-xl border bg-card px-4 py-3">
+			<Switch
+				id="pause-all"
+				checked={paused}
+				disabled={setPaused.isPending}
+				onCheckedChange={(next) => setPaused.mutate(next)}
+			/>
+			<div className="min-w-0 flex-1">
+				<label htmlFor="pause-all" className="text-sm font-medium">
+					Pause all factories
+				</label>
+				<p className="text-xs text-muted-foreground">
+					Runs at work finish, nothing new starts, and every queue keeps its
+					order.
+				</p>
+			</div>
+			{paused && <FactoryStateBadge state="paused" />}
+		</div>
 	);
 }
 

@@ -77,6 +77,8 @@ export const factoryKeys = {
 	all: ["factories"] as const,
 	list: ["factories", "list"] as const,
 	detail: (id: FactoryId) => ["factories", "detail", id] as const,
+	ledger: (id: FactoryId) => ["factories", "ledger", id] as const,
+	inbox: ["factories", "inbox"] as const,
 };
 
 export const permissionKeys = {
@@ -281,6 +283,26 @@ export const factoryQueries = {
 					)
 				).factory,
 			retry: retryUnlessNotFound,
+		}),
+	/** What happened in the factory, newest first. */
+	ledger: (id: FactoryId) =>
+		queryOptions({
+			queryKey: factoryKeys.ledger(id),
+			queryFn: async () =>
+				(
+					await unwrap(
+						client.api.factories[":factoryId"].ledger.$get({
+							param: { factoryId: id },
+						}),
+					)
+				).ledger,
+			retry: retryUnlessNotFound,
+		}),
+	/** Blocked and finished factory tasks, for the Inbox. */
+	inbox: () =>
+		queryOptions({
+			queryKey: factoryKeys.inbox,
+			queryFn: async () => await unwrap(client.api.factories.inbox.$get()),
 		}),
 };
 

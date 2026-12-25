@@ -52,6 +52,7 @@ const sectionPages: Partial<Record<SectionPath, RouteObject[]>> = {
 		{ path: ":factoryId", element: <FactoryPage /> },
 		{ path: ":factoryId/tasks/:taskId", element: <FactoryPage /> },
 		{ path: ":factoryId/settings", element: <FactoryPage settings /> },
+		{ path: ":factoryId/overview", element: <FactoryPage overview /> },
 	],
 	runs: [
 		{
