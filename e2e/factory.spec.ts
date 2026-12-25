@@ -122,7 +122,9 @@ test("a person makes a factory, assigns a ready task, and the factory runs it to
 	await rm(gate);
 
 	const finished = section(page, "Finished");
-	await expect(finished).toContainText(run.branch);
+	await expect(
+		finished.getByRole("link", { name: "Pull request #2, open, on GitHub" }),
+	).toBeVisible();
 	await finished.getByRole("button", { name: /Fix the login/ }).click();
 	const pane = page.getByRole("region", { name: "Task" });
 	await expect(pane.getByRole("heading", { name: "Finished" })).toBeVisible();
@@ -412,4 +414,74 @@ test("the Inbox lists blocked factory tasks with Retry, and finished ones with t
 			).length;
 		}, "Retry queued the task and pickup started it again")
 		.toBe(2);
+});
+
+test("a finished task shows its pull request, the Inbox lists it under PRs to approve with a link to GitHub, a failed one retries, and a merge clears it", async ({
+	page,
+	request,
+	honeypot,
+}) => {
+	const seeded = await seed(
+		request,
+		[
+			{ number: 1, title: "Fix the login" },
+			{ number: 2, title: "Add a footer" },
+		],
+		honeypot.github,
+	);
+	honeypot.github.failPulls("acme/api", "server_error");
+	await request.put("/api/factories/limit", { data: { runLimit: 2 } });
+	const factoryId = await factoryWith(request, seeded, [1], { on: true });
+	const first = await runOfTask(request, seeded.task(1));
+	await release(honeypot.gateDir, first.id);
+
+	await page.goto(`/factory/${factoryId}/tasks/${seeded.task(1)}`);
+	const pane = page.getByRole("region", { name: "Task" });
+	await expect(pane).toContainText(
+		"Opening the pull request failed: GitHub answered 502 for repos/acme/api/pulls.",
+	);
+	honeypot.github.failPulls("acme/api", undefined);
+	await pane.getByRole("button", { name: "Retry the pull request" }).click();
+	const link = pane.getByRole("link", {
+		name: "Pull request #3, open, on GitHub",
+	});
+	await expect(link).toHaveAttribute(
+		"href",
+		"https://github.com/acme/api/pull/3",
+	);
+	expect(
+		honeypot.github.pulls("acme/api").map((pull) => pull.head),
+		"one pull request, from the run's own branch",
+	).toEqual([first.branch]);
+
+	await page.goto("/inbox");
+	await page.getByRole("tab", { name: /PRs to approve/ }).click();
+	const toApprove = page.getByRole("list", {
+		name: "Pull requests to approve",
+	});
+	await expect(toApprove).toContainText("Fix the login");
+	await expect(toApprove).toContainText("Launch factory");
+	await expect(
+		toApprove.getByRole("link", { name: "Open on GitHub" }),
+	).toHaveAttribute("href", "https://github.com/acme/api/pull/3");
+
+	const [pull] = honeypot.github.pulls("acme/api");
+	if (pull) {
+		pull.state = "closed";
+		pull.merged = true;
+	}
+	const issue = honeypot.github
+		.issues("acme/api")
+		.find((entry) => "number" in entry && entry.number === 1);
+	if (issue) issue.state = "closed";
+	await request.post(`/api/boards/${seeded.boardId}/sync`);
+	await expect(
+		page.getByText("No pull request from the factory waits for review."),
+	).toBeVisible();
+	await page.getByRole("tab", { name: /Finished/ }).click();
+	await expect(
+		page
+			.getByRole("list", { name: "Finished tasks" })
+			.getByRole("link", { name: "Pull request #3, merged, on GitHub" }),
+	).toBeVisible();
 });
