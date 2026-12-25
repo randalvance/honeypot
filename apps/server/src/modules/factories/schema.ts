@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import {
 	check,
 	integer,
+	primaryKey,
 	real,
 	sqliteTable,
 	text,
@@ -55,14 +56,23 @@ export const factoryRetries = sqliteTable("factory_retries", {
  * the one in `assignedSeq`, the id of its `assigned` activity entry. `rank` shares one scale with that id, which
  * orders every task nobody moved, so the row needs no rank for any other task.
  */
-export const factoryQueueRanks = sqliteTable("factory_queue_ranks", {
-	taskId: text("task_id")
-		.$type<TaskId>()
-		.primaryKey()
-		.references(() => tasks.id),
-	assignedSeq: integer("assigned_seq").notNull(),
-	rank: real("rank").notNull(),
-});
+export const factoryQueueRanks = sqliteTable(
+	"factory_queue_ranks",
+	{
+		/** Two boards can show one task, so each factory keeps its own place for it. */
+		factoryId: text("factory_id")
+			.$type<FactoryId>()
+			.notNull()
+			.references(() => factories.id, { onDelete: "cascade" }),
+		taskId: text("task_id")
+			.$type<TaskId>()
+			.notNull()
+			.references(() => tasks.id),
+		assignedSeq: integer("assigned_seq").notNull(),
+		rank: real("rank").notNull(),
+	},
+	(t) => [primaryKey({ columns: [t.factoryId, t.taskId] })],
+);
 
 /** A person took the task out of its factory while this was its newest factory run. A failed run with a row no longer blocks the task, so assigning it again queues it. */
 export const factoryTakeOuts = sqliteTable("factory_take_outs", {

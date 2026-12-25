@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "a049ab9a-b66f-47ba-b56e-f5ee7410d05e",
+  "id": "9febd1ba-28d1-42e3-9cc8-0f1601dc75bf",
   "prevId": "d66b75c8-4466-4e32-8e5e-da7ecbcbd165",
   "tables": {
     "agents": {
@@ -759,10 +759,17 @@
     "factory_queue_ranks": {
       "name": "factory_queue_ranks",
       "columns": {
+        "factory_id": {
+          "name": "factory_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
         "task_id": {
           "name": "task_id",
           "type": "text",
-          "primaryKey": true,
+          "primaryKey": false,
           "notNull": true,
           "autoincrement": false
         },
@@ -783,6 +790,19 @@
       },
       "indexes": {},
       "foreignKeys": {
+        "factory_queue_ranks_factory_id_factories_id_fk": {
+          "name": "factory_queue_ranks_factory_id_factories_id_fk",
+          "tableFrom": "factory_queue_ranks",
+          "tableTo": "factories",
+          "columnsFrom": [
+            "factory_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
         "factory_queue_ranks_task_id_tasks_id_fk": {
           "name": "factory_queue_ranks_task_id_tasks_id_fk",
           "tableFrom": "factory_queue_ranks",
@@ -797,7 +817,15 @@
           "onUpdate": "no action"
         }
       },
-      "compositePrimaryKeys": {},
+      "compositePrimaryKeys": {
+        "factory_queue_ranks_factory_id_task_id_pk": {
+          "columns": [
+            "factory_id",
+            "task_id"
+          ],
+          "name": "factory_queue_ranks_factory_id_task_id_pk"
+        }
+      },
       "uniqueConstraints": {},
       "checkConstraints": {}
     },

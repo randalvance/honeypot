@@ -201,17 +201,15 @@ export function createFactories(deps: {
 	/** The place a person moved each task to, or Retry put it, for the assignment it was stored with. */
 	const queueRanks = (
 		read: Reader,
-		taskIds: readonly TaskId[],
+		factoryId: FactoryId,
 	): Map<TaskId, { assignedSeq: number; rank: number }> =>
 		new Map(
-			taskIds.length === 0
-				? []
-				: read
-						.select()
-						.from(factoryQueueRanks)
-						.where(inArray(factoryQueueRanks.taskId, [...taskIds]))
-						.all()
-						.map((row) => [row.taskId, row]),
+			read
+				.select()
+				.from(factoryQueueRanks)
+				.where(eq(factoryQueueRanks.factoryId, factoryId))
+				.all()
+				.map((row) => [row.taskId, row]),
 		);
 
 	/** When a person last assigned each task, as the seq of its activity entry. */
@@ -271,7 +269,7 @@ export function createFactories(deps: {
 		const ids = tasks.map((task) => task.id);
 		const newest = newestRuns(read, ids);
 		const assigned = assignedOrder(read, ids);
-		const ranks = queueRanks(read, ids);
+		const ranks = queueRanks(read, row.id);
 		const keys = new Map<TaskId, number>();
 		const keyOf = (taskId: TaskId, retriedAt?: string): number => {
 			const seq = assigned.get(taskId);
@@ -612,6 +610,7 @@ export function createFactories(deps: {
 					const first = Math.min(...built.keys.values());
 					setRank(
 						tx,
+						id,
 						taskId,
 						assignedSeq,
 						Number.isFinite(first) ? first - 1 : 0,
@@ -660,14 +659,14 @@ export function createFactories(deps: {
 					(before === undefined || before < rank) &&
 					(after === undefined || rank < after)
 				) {
-					setRank(tx, taskId, assignedSeq, rank);
+					setRank(tx, id, taskId, assignedSeq, rank);
 				} else {
 					// Two neighbours share a place, or halving ran out of precision, so every queued task gets a fresh one.
 					const order: FactoryTask[] = [...others];
 					order.splice(place, 0, queue[from] as FactoryTask);
 					order.forEach((entry, index) => {
 						const seq = assigned.get(entry.task.id);
-						if (seq !== undefined) setRank(tx, entry.task.id, seq, index);
+						if (seq !== undefined) setRank(tx, id, entry.task.id, seq, index);
 					});
 				}
 				return {
@@ -920,11 +919,17 @@ export function createFactories(deps: {
 		}
 	}
 
-	function setRank(tx: Tx, taskId: TaskId, assignedSeq: number, rank: number) {
+	function setRank(
+		tx: Tx,
+		factoryId: FactoryId,
+		taskId: TaskId,
+		assignedSeq: number,
+		rank: number,
+	) {
 		tx.insert(factoryQueueRanks)
-			.values({ taskId, assignedSeq, rank })
+			.values({ factoryId, taskId, assignedSeq, rank })
 			.onConflictDoUpdate({
-				target: factoryQueueRanks.taskId,
+				target: [factoryQueueRanks.factoryId, factoryQueueRanks.taskId],
 				set: { assignedSeq, rank },
 			})
 			.run();

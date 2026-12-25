@@ -762,6 +762,43 @@ test(
 );
 
 test(
+	"two boards on one project each keep their own queue order for the tasks they share",
+	async () => {
+		const github = await gitHub([ready(1, "One"), ready(2, "Two")]);
+		const { api, server } = await serve(github);
+		const { project, agent, factory, tasks } = await factoryOn(api, server.url);
+		const { board: other } = await ok(
+			api.boards.$post({
+				json: { name: "Review", projectIds: [project.id], statusLabels },
+			}),
+			201,
+		);
+		await ok(
+			api.boards[":boardId"].sync.$post({ param: { boardId: other.id } }),
+		);
+		const { factory: second } = await ok(
+			api.factories.$post({ json: { boardId: other.id } }),
+			201,
+		);
+		for (const number of [1, 2]) await assign(api, tasks(number), agent.id);
+
+		await ok(move(api, factory.id, tasks(2), 0));
+		expect(await states(api, factory.id)).toEqual(["#2 queued", "#1 queued"]);
+		expect(
+			await states(api, second.id),
+			"a move on one board leaves the other board's order alone",
+		).toEqual(["#1 queued", "#2 queued"]);
+
+		await ok(move(api, second.id, tasks(1), 1));
+		expect(await states(api, second.id)).toEqual(["#2 queued", "#1 queued"]);
+		await ok(move(api, second.id, tasks(1), 0));
+		expect(await states(api, factory.id)).toEqual(["#2 queued", "#1 queued"]);
+		expect(await states(api, second.id)).toEqual(["#1 queued", "#2 queued"]);
+	},
+	timeout,
+);
+
+test(
 	"Stop cancels the run and the task leaves the factory until a person assigns it again, and then it is queued like a new task",
 	async () => {
 		const github = await gitHub([
