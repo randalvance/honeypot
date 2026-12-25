@@ -8,7 +8,13 @@ import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { ticketRef } from "@/boards/parts";
-import { failureWords, slots } from "@/factory/parts";
+import { failureWords, slots, TaskStateBadge } from "@/factory/parts";
+import {
+	outcomeWord,
+	StepTrack,
+	stepName,
+	taskTrack,
+} from "@/factory/step-track";
 import { factoryQueries } from "@/lib/queries";
 import { FormError } from "@/projects/form-error";
 
@@ -99,6 +105,71 @@ export function FactoryOverview({
 					))}
 				</ul>
 
+				<section aria-labelledby="tasks-title" className="flex flex-col gap-2">
+					<h2 id="tasks-title" className="text-sm font-medium">
+						Tasks
+					</h2>
+					{factory.tasks.length === 0 ? (
+						<p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">
+							No tasks yet. Assign an agent to a ready task on the board.
+						</p>
+					) : (
+						<table aria-labelledby="tasks-title" className="w-full text-sm">
+							<thead className="text-left text-xs text-muted-foreground">
+								<tr className="border-b">
+									<th scope="col" className="py-2 pr-3 font-medium">
+										Task
+									</th>
+									<th scope="col" className="py-2 pr-3 font-medium">
+										Agent and step
+									</th>
+									<th scope="col" className="py-2 font-medium">
+										State
+									</th>
+								</tr>
+							</thead>
+							<tbody>
+								{factory.tasks.map((entry) => {
+									const track = taskTrack(
+										factory.workflow,
+										entry,
+										factory.fixRounds,
+									);
+									const agent =
+										track?.agent ?? entry.run?.agent ?? entry.task.agent;
+									return (
+										<tr key={entry.task.id} className="border-b last:border-0">
+											<td className="py-2 pr-3">
+												<Link
+													to={`${base}/tasks/${entry.task.id}`}
+													className="hover:underline"
+												>
+													<span className="font-mono text-xs text-muted-foreground">
+														{ticketRef(entry.task)}
+													</span>{" "}
+													{entry.task.title}
+												</Link>
+											</td>
+											<td className="py-2 pr-3">
+												<span className="flex flex-wrap items-center gap-2 text-xs">
+													{track && <StepTrack track={track} />}
+													<span>
+														{agent?.name ?? "No agent"}
+														{track ? ` · ${track.label}` : ""}
+													</span>
+												</span>
+											</td>
+											<td className="py-2">
+												<TaskStateBadge state={entry.state} />
+											</td>
+										</tr>
+									);
+								})}
+							</tbody>
+						</table>
+					)}
+				</section>
+
 				<section aria-labelledby="ledger-title" className="flex flex-col gap-2">
 					<h2 id="ledger-title" className="text-sm font-medium">
 						Factory ledger
@@ -114,7 +185,7 @@ export function FactoryOverview({
 							Nothing has happened yet. Turn the factory on to start its queue.
 						</p>
 					) : (
-						<table className="w-full text-sm">
+						<table aria-labelledby="ledger-title" className="w-full text-sm">
 							<thead className="text-left text-xs text-muted-foreground">
 								<tr className="border-b">
 									<th scope="col" className="w-44 py-2 pr-3 font-medium">
@@ -136,7 +207,7 @@ export function FactoryOverview({
 											<time dateTime={entry.at}>{when(entry.at)}</time>
 										</td>
 										<td className="py-2">
-											<LedgerLine entry={entry} base={base} />
+											<LedgerLine entry={entry} base={base} factory={factory} />
 										</td>
 									</tr>
 								))}
@@ -149,7 +220,15 @@ export function FactoryOverview({
 	);
 }
 
-function LedgerLine({ entry, base }: { entry: LedgerEntry; base: string }) {
+function LedgerLine({
+	entry,
+	base,
+	factory,
+}: {
+	entry: LedgerEntry;
+	base: string;
+	factory: FactoryDetail;
+}) {
 	switch (entry.kind) {
 		case "switched":
 			return entry.on ? (
@@ -191,6 +270,20 @@ function LedgerLine({ entry, base }: { entry: LedgerEntry; base: string }) {
 			return <>You retried {task}. It went first in the queue.</>;
 		case "taken_out":
 			return <>You took {task} out of the factory.</>;
+		case "handoff": {
+			const from = stepName(factory.workflow, entry.from);
+			return (
+				<>
+					{entry.agent.name} reported {task} {outcomeWord(entry.outcome)} in{" "}
+					{from}
+					{entry.to === "done"
+						? ", and it finished."
+						: entry.to === "failed"
+							? ", and it stopped."
+							: `, and handed it to ${stepName(factory.workflow, entry.to)}.`}
+				</>
+			);
+		}
 	}
 }
 

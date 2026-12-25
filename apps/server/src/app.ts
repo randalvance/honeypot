@@ -30,6 +30,8 @@ import { pullRequestsRoute } from "./modules/pull-requests/routes.ts";
 import type { PullRequests } from "./modules/pull-requests/store.ts";
 import { runsRoute } from "./modules/runs/routes.ts";
 import type { Runs } from "./modules/runs/store.ts";
+import { workflowsRoute } from "./modules/workflows/routes.ts";
+import type { Workflows } from "./modules/workflows/store.ts";
 
 export function createApp(
 	db: Database,
@@ -42,6 +44,7 @@ export function createApp(
 	permissions: PermissionsStore,
 	factories: Factories,
 	pullRequests: PullRequests,
+	workflows: Workflows,
 ) {
 	const app = new Hono().basePath("/api");
 	app.notFound((c) => c.json(notFound("route"), errorStatus.not_found));
@@ -65,7 +68,8 @@ export function createApp(
 		.route("/tasks", tasksRoute(boards))
 		.route("/permissions", permissionsRoute(permissions))
 		.route("/factories", factoriesRoute(factories))
-		.route("/pull-requests", pullRequestsRoute(pullRequests));
+		.route("/pull-requests", pullRequestsRoute(pullRequests))
+		.route("/workflows", workflowsRoute(workflows));
 }
 
 type ErrorResponses = {

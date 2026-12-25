@@ -354,7 +354,7 @@ test("Pause all holds every queue until the owner resumes, and the overview's le
 	await release(honeypot.gateDir, run.id);
 
 	await page.goto(`/factory/${factoryId}/overview`);
-	const ledger = page.getByRole("table");
+	const ledger = page.getByRole("table", { name: "Factory ledger" });
 	await expect(ledger).toContainText(
 		"api#1 Fix the login finished on its branch.",
 	);

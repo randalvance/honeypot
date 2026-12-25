@@ -4,7 +4,8 @@ import type { Database, Reader, Tx } from "../../db.ts";
 import type { ServerEventType } from "../../events.ts";
 import { ApiError, notFound } from "../../http.ts";
 import { events as eventRows } from "../../schema.ts";
-import type { AgentId } from "../agents/model.ts";
+import type { AgentId, AgentSummary } from "../agents/model.ts";
+import { agents as agentRows } from "../agents/schema.ts";
 import type { BoardId, BoardTask, TaskId } from "../boards/model.ts";
 import {
 	boards as boardRows,
@@ -20,6 +21,8 @@ import type { PullRequests } from "../pull-requests/store.ts";
 import type { Run, RunId, TaskRun } from "../runs/model.ts";
 import { runs as runRows } from "../runs/schema.ts";
 import type { Runs } from "../runs/store.ts";
+import { type StepId, seedWorkflow, stepOf } from "../workflows/model.ts";
+import { workflowOf } from "../workflows/store.ts";
 import {
 	type AllFactoriesLimit,
 	type AllFactoriesLimitChange,
@@ -48,8 +51,10 @@ import {
 	factoryQueueRanks,
 	factoryRetries,
 	factorySettings,
+	factoryStepAgents,
 	factoryTakeOuts,
 } from "./schema.ts";
+import { stepAgent } from "./staff.ts";
 
 /** Every method that misses a factory throws `not_found`. */
 export interface Factories {
@@ -239,12 +244,34 @@ export function createFactories(deps: {
 						.map((row) => [row.taskId, row.at]),
 		);
 
-	const toFactory = (row: FactoryRow, boardName: string): Factory => ({
+	const toFactory = (
+		read: Reader,
+		row: FactoryRow,
+		boardName: string,
+	): Factory => ({
 		id: row.id,
 		board: { id: row.boardId, name: boardName },
 		on: row.on,
 		runLimit: row.runLimit,
 		createdAt: row.createdAt,
+		workflow: workflowOf(read, seedWorkflow.id),
+		fixRounds: row.fixRounds,
+		stepAgents: Object.fromEntries(
+			read
+				.select({
+					stepId: factoryStepAgents.stepId,
+					id: agentRows.id,
+					name: agentRows.name,
+				})
+				.from(factoryStepAgents)
+				.innerJoin(agentRows, eq(agentRows.id, factoryStepAgents.agentId))
+				.where(eq(factoryStepAgents.factoryId, row.id))
+				.all()
+				.map(({ stepId, id, name }): [StepId, AgentSummary] => [
+					stepId,
+					{ id, name },
+				]),
+		),
 	});
 
 	/**
@@ -359,12 +386,13 @@ export function createFactories(deps: {
 					: live > 0
 						? "running"
 						: "idle";
+		const factory = toFactory(read, row, board.name);
 		const attention =
 			ordered.find((entry) => entry.state === "waiting") ??
 			ordered.find((entry) => entry.state === "blocked");
 		return {
 			detail: {
-				...toFactory(row, board.name),
+				...factory,
 				state,
 				live,
 				counts,
@@ -372,13 +400,22 @@ export function createFactories(deps: {
 				tasks: ordered,
 				readyWithoutAgent,
 				asking: askingAgents(
-					ordered.flatMap((entry) =>
-						entry.state === "queued" && entry.task.agent !== undefined
-							? [{ agent: entry.task.agent, projectId: entry.task.projectId }]
-							: entry.state === "in_flight" || entry.state === "waiting"
-								? [{ agent: entry.run.agent, projectId: entry.run.projectId }]
-								: [],
-					),
+					ordered.flatMap((entry) => {
+						const assignee =
+							entry.state === "queued"
+								? entry.task.agent
+								: entry.state === "in_flight" || entry.state === "waiting"
+									? entry.run.agent
+									: undefined;
+						if (assignee === undefined) return [];
+						// Every agent that will staff a step of the task: the assignee, and the agent the factory names for each step it staffs.
+						return [
+							assignee,
+							...Object.values(factory.stepAgents).flatMap((agent) =>
+								agent === undefined ? [] : [agent],
+							),
+						].map((agent) => ({ agent, projectId: entry.task.projectId }));
+					}),
 					permissions,
 				),
 			},
@@ -436,6 +473,7 @@ export function createFactories(deps: {
 			.where(eq(factories.on, true))
 			.orderBy(asc(rowid))
 			.all();
+		const workflow = workflowOf(read, seedWorkflow.id);
 		for (const row of on) {
 			let mine = live.get(row.id) ?? 0;
 			for (const entry of detail(read, row).tasks) {
@@ -446,6 +484,17 @@ export function createFactories(deps: {
 				if (task.agent === undefined || repo === undefined) continue;
 				if (claimed.has(task.id)) continue;
 				claimed.add(task.id);
+				// A retried run carries on at the step the blocked run was at, from the commit that visit started from.
+				const last =
+					entry.run?.workflow?.id === workflow.id
+						? entry.run.workflow.steps.at(-1)
+						: undefined;
+				const carried =
+					last !== undefined &&
+					workflow.steps.some((step) => step.id === last.step)
+						? last
+						: undefined;
+				const step = stepOf(workflow, carried?.step ?? workflow.entry);
 				picked.push({
 					taskId: task.id,
 					factoryId: row.id,
@@ -453,6 +502,15 @@ export function createFactories(deps: {
 					repo,
 					agent: task.agent,
 					brief: taskBrief(task),
+					workflowId: workflow.id,
+					first: {
+						step: step.id,
+						agent: stepAgent(read, row.id, step, task.agent),
+						...(carried?.base === undefined ? {} : { base: carried.base }),
+					},
+					...(carried === undefined || entry.run === undefined
+						? {}
+						: { resumedFrom: entry.run.id }),
 				});
 				mine++;
 				everywhere++;
@@ -542,8 +600,67 @@ export function createFactories(deps: {
 				const next = {
 					on: change.on ?? row.on,
 					runLimit: change.runLimit ?? row.runLimit,
+					fixRounds: change.fixRounds ?? row.fixRounds,
 				};
-				if (next.on === row.on && next.runLimit === row.runLimit) {
+				const workflow = workflowOf(tx, seedWorkflow.id);
+				let staffed = false;
+				for (const [stepId, agentId] of Object.entries(
+					change.stepAgents ?? {},
+				) as [StepId, AgentId | null][]) {
+					const step = workflow.steps.find(
+						(candidate) => candidate.id === stepId,
+					);
+					if (step?.staff !== "factory") {
+						const message = `the factory names no agent for the step ${stepId}: ${step === undefined ? "the workflow has no such step" : "the task's assignee staffs it"}`;
+						throw new ApiError({
+							code: "invalid_request",
+							message,
+							issues: [{ path: `stepAgents.${stepId}`, message }],
+						});
+					}
+					const before = tx
+						.select({ agentId: factoryStepAgents.agentId })
+						.from(factoryStepAgents)
+						.where(
+							and(
+								eq(factoryStepAgents.factoryId, id),
+								eq(factoryStepAgents.stepId, stepId),
+							),
+						)
+						.get()?.agentId;
+					if ((before ?? null) === agentId) continue;
+					staffed = true;
+					if (agentId === null) {
+						tx.delete(factoryStepAgents)
+							.where(
+								and(
+									eq(factoryStepAgents.factoryId, id),
+									eq(factoryStepAgents.stepId, stepId),
+								),
+							)
+							.run();
+						continue;
+					}
+					const agent = tx
+						.select({ id: agentRows.id })
+						.from(agentRows)
+						.where(eq(agentRows.id, agentId))
+						.get();
+					if (!agent) throw new ApiError(notFound("agent").error);
+					tx.insert(factoryStepAgents)
+						.values({ factoryId: id, stepId, agentId })
+						.onConflictDoUpdate({
+							target: [factoryStepAgents.factoryId, factoryStepAgents.stepId],
+							set: { agentId },
+						})
+						.run();
+				}
+				if (
+					!staffed &&
+					next.on === row.on &&
+					next.runLimit === row.runLimit &&
+					next.fixRounds === row.fixRounds
+				) {
 					return { value: undefined, events: [] };
 				}
 				tx.update(factories).set(next).where(eq(factories.id, id)).run();
@@ -808,6 +925,20 @@ export function createFactories(deps: {
 				const task = ledgerTask(row);
 				const about = { task, runId: run.id, agent: run.agent };
 				entries.push({ at: run.startedAt, kind: "started", ...about });
+				for (const visit of run.workflow?.steps ?? []) {
+					if (visit.report === undefined || visit.handoff === undefined)
+						continue;
+					entries.push({
+						at: visit.handoff.at,
+						kind: "handoff",
+						task,
+						runId: run.id,
+						agent: visit.agent,
+						from: visit.step,
+						outcome: visit.report.outcome,
+						to: visit.handoff.to,
+					});
+				}
 				if (run.state.kind === "succeeded") {
 					entries.push({ at: run.state.at, kind: "finished", ...about });
 				} else if (
@@ -960,7 +1091,7 @@ export function createFactories(deps: {
 
 	function factoryOf(id: FactoryId): Factory {
 		const row = requireFactory(db.read, id);
-		return toFactory(row, boards.get(row.boardId).board.name);
+		return toFactory(db.read, row, boards.get(row.boardId).board.name);
 	}
 }
 

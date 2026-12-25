@@ -813,7 +813,7 @@ test(
 );
 
 test(
-	"the ledger records the switch, Pause all, each start and end, a retry, and a take-out, and the Inbox lists blocked and finished tasks",
+	"the ledger records the switch, Pause all, each start, handoff, and end, a retry, and a take-out, and the Inbox lists blocked and finished tasks",
 	async () => {
 		const github = await gitHub([
 			ready(1, "Finishes"),
@@ -876,6 +876,8 @@ test(
 				"blocked #2",
 				"blocked #3",
 				"finished #1",
+				"handoff #1",
+				"handoff #1",
 				"started #1",
 				"started #2",
 				"started #3",
@@ -883,6 +885,14 @@ test(
 			].sort(),
 		);
 		expect(lines.at(-1)).toBe("switched on");
+		expect(
+			ledger.flatMap((entry) =>
+				entry.kind === "handoff"
+					? [`${entry.from} ${entry.outcome} ${entry.to}`]
+					: [],
+			),
+			"each handoff of the finished task, newest first",
+		).toEqual(["review approved done", "implement done review"]);
 		expect(ledger.find((entry) => entry.kind === "blocked")).toMatchObject({
 			reason: "cancelled",
 			agent: { name: "Scout" },

@@ -100,11 +100,23 @@ export type {
 	PullRequestStep,
 } from "./modules/pull-requests/model.ts";
 export type {
+	Handoff,
 	NewRun,
 	Run,
 	RunFailure,
 	RunId,
 	RunState,
+	RunStep,
 	StoredTranscriptPart,
 	TranscriptPart,
 } from "./modules/runs/model.ts";
+export type {
+	End,
+	Outcome,
+	Staff,
+	Step,
+	StepId,
+	Transition,
+	Workflow,
+	WorkflowId,
+} from "./modules/workflows/model.ts";

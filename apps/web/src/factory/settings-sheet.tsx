@@ -1,8 +1,15 @@
-import type { FactoryDetail, ProjectSummary } from "@honeypot/server/api";
+import type {
+	AgentId,
+	FactoryDetail,
+	ProjectSummary,
+	StepId,
+} from "@honeypot/server/api";
 import {
 	Button,
 	Input,
 	Label,
+	NativeSelect,
+	NativeSelectOption,
 	Sheet,
 	SheetContent,
 	SheetDescription,
@@ -15,12 +22,14 @@ import {
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useId, useState } from "react";
 import { AskingNotes } from "@/factory/parts";
+import { outcomeWord, stepName } from "@/factory/step-track";
 import { client, unwrap } from "@/lib/api";
-import { factoryQueries } from "@/lib/queries";
+import { agentQueries, factoryQueries } from "@/lib/queries";
 import { FormError } from "@/projects/form-error";
 
 const factoryMax = 5;
 const allMax = 10;
+const fixRoundsMax = 10;
 
 export function FactorySettingsSheet({
 	factory,
@@ -35,11 +44,22 @@ export function FactorySettingsSheet({
 }) {
 	const id = useId();
 	const list = useQuery(factoryQueries.list());
+	const agents = useQuery(agentQueries.agents.list());
 	const allLimit = list.data?.limit;
+	const { workflow } = factory;
 	const saved = {
 		on: factory.on,
 		runLimit: factory.runLimit,
 		allLimit: allLimit?.runLimit ?? 2,
+		fixRounds: factory.fixRounds,
+		stepAgents: Object.fromEntries(
+			workflow.steps
+				.filter((step) => step.staff === "factory")
+				.map((step): [StepId, AgentId | null] => [
+					step.id,
+					factory.stepAgents[step.id]?.id ?? null,
+				]),
+		),
 	};
 	const [draft, setDraft] = useState(saved);
 	// Start from what is saved each time the sheet opens.
@@ -52,7 +72,16 @@ export function FactorySettingsSheet({
 			await unwrap(
 				client.api.factories[":factoryId"].$put({
 					param: { factoryId: factory.id },
-					json: { on: draft.on, runLimit: draft.runLimit },
+					json: {
+						on: draft.on,
+						runLimit: draft.runLimit,
+						fixRounds: draft.fixRounds,
+						stepAgents: Object.fromEntries(
+							Object.entries(draft.stepAgents).filter(
+								([step, agent]) => saved.stepAgents[step as StepId] !== agent,
+							),
+						),
+					},
 				}),
 			);
 			if (draft.allLimit !== saved.allLimit) {
@@ -166,13 +195,122 @@ export function FactorySettingsSheet({
 						minutes by itself. Pause all factories is on the Factory page.
 					</p>
 
-					<div className="rounded-lg border border-dashed px-3 py-2.5 text-xs text-muted-foreground">
-						<p className="mb-1 font-medium">Later</p>
-						<ul className="list-disc space-y-0.5 pl-4">
-							<li>Pull requests from finished branches</li>
-							<li>Steps and review loops</li>
-						</ul>
-					</div>
+					<section aria-labelledby={`${id}-steps`} className="space-y-2">
+						<div>
+							<h3 id={`${id}-steps`} className="text-sm font-medium">
+								Steps
+							</h3>
+							<p className="text-xs text-muted-foreground">
+								Each task goes through these steps of {workflow.name}, in order.
+								The agent you assign a task to implements it. Pick who reviews.
+							</p>
+						</div>
+						<table className="w-full text-sm">
+							<thead className="text-left text-xs text-muted-foreground">
+								<tr className="border-b">
+									<th scope="col" className="py-1.5 pr-2 font-medium">
+										Step
+									</th>
+									<th scope="col" className="py-1.5 pr-2 font-medium">
+										Agent
+									</th>
+									<th scope="col" className="py-1.5 font-medium">
+										Then
+									</th>
+								</tr>
+							</thead>
+							<tbody>
+								{workflow.steps.map((step) => (
+									<tr
+										key={step.id}
+										className="border-b align-top last:border-0"
+									>
+										<th scope="row" className="py-2 pr-2 font-medium">
+											{step.name}
+										</th>
+										<td className="py-2 pr-2">
+											{step.staff === "assignee" ? (
+												<span className="text-xs text-muted-foreground">
+													The task's assigned agent
+												</span>
+											) : (
+												<NativeSelect
+													size="sm"
+													aria-label={`Agent for ${step.name}`}
+													value={draft.stepAgents[step.id] ?? ""}
+													onChange={(event) => {
+														const agentId = (event.target.value ||
+															null) as AgentId | null;
+														setDraft((d) => ({
+															...d,
+															stepAgents: {
+																...d.stepAgents,
+																[step.id]: agentId,
+															},
+														}));
+													}}
+												>
+													<NativeSelectOption value="">
+														The task's assigned agent
+													</NativeSelectOption>
+													{agents.data?.map((agent) => (
+														<NativeSelectOption key={agent.id} value={agent.id}>
+															{agent.name}
+														</NativeSelectOption>
+													))}
+												</NativeSelect>
+											)}
+										</td>
+										<td className="py-2 text-xs text-muted-foreground">
+											<ul className="space-y-0.5">
+												{workflow.transitions
+													.filter((transition) => transition.from === step.id)
+													.map((transition) => (
+														<li key={transition.outcome}>
+															{outcomeWord(transition.outcome)} →{" "}
+															{transition.to === "done"
+																? "finished"
+																: transition.to === "failed"
+																	? "blocked"
+																	: stepName(workflow, transition.to)}
+														</li>
+													))}
+											</ul>
+										</td>
+									</tr>
+								))}
+							</tbody>
+						</table>
+						<div className="space-y-1.5">
+							<Label htmlFor={`${id}-fix-rounds`}>
+								Fix rounds before Blocked
+							</Label>
+							<Input
+								id={`${id}-fix-rounds`}
+								type="number"
+								min={0}
+								max={fixRoundsMax}
+								className="w-24"
+								value={draft.fixRounds}
+								onChange={(event) =>
+									setDraft((d) => ({
+										...d,
+										fixRounds: clamp(
+											Number(event.target.value),
+											fixRoundsMax,
+											0,
+										),
+									}))
+								}
+							/>
+							<p className="text-xs text-muted-foreground">
+								How many times a review may send a task back. One more and the
+								task is blocked with the reason, so a review loop always ends.
+								Retry carries on from the last handoff with fresh rounds.
+							</p>
+						</div>
+					</section>
+
 					<FormError error={save.error} />
 				</div>
 
@@ -189,5 +327,5 @@ export function FactorySettingsSheet({
 	);
 }
 
-const clamp = (n: number, max: number) =>
-	Number.isFinite(n) ? Math.min(max, Math.max(1, Math.round(n))) : 1;
+const clamp = (n: number, max: number, min = 1) =>
+	Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n))) : min;

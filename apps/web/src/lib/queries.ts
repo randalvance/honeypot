@@ -13,6 +13,7 @@ import type {
 	StoredEvent,
 	StoredTranscriptPart,
 	TaskId,
+	WorkflowId,
 } from "@honeypot/server/api";
 import type { StreamStatus } from "@honeypot/server/events";
 import {
@@ -52,6 +53,33 @@ export const agentKeys = {
 export const chatKeys = {
 	list: ["chats", "list"] as const,
 	detail: (id: ChatId) => ["chats", "detail", id] as const,
+};
+
+export const workflowKeys = {
+	list: ["workflows", "list"] as const,
+	detail: (id: WorkflowId) => ["workflows", "detail", id] as const,
+};
+
+export const workflowQueries = {
+	list: () =>
+		queryOptions({
+			queryKey: workflowKeys.list,
+			queryFn: async () =>
+				(await unwrap(client.api.workflows.$get())).workflows,
+		}),
+	detail: (id: WorkflowId) =>
+		queryOptions({
+			queryKey: workflowKeys.detail(id),
+			queryFn: async () =>
+				(
+					await unwrap(
+						client.api.workflows[":workflowId"].$get({
+							param: { workflowId: id },
+						}),
+					)
+				).workflow,
+			retry: retryUnlessNotFound,
+		}),
 };
 
 export const runKeys = {
@@ -414,6 +442,8 @@ export const staleAfter: {
 		factoryKeys.all,
 	],
 	"run.part": () => [],
+	// The handoff's commit also changed the run, which `run.changed` covers. A factory's ledger lists each handoff.
+	"run.handoff": () => [factoryKeys.all],
 	"chat.changed": (event) => [
 		chatKeys.list,
 		chatKeys.detail(event.chatId),
@@ -464,7 +494,15 @@ export function syncQueryCache(queryClient: QueryClient): () => void {
 						const id = event.partId ?? -event.seq;
 						appended = true;
 						if (current.some((entry) => entry.id === id)) return current;
-						return [...current, { id, part: event.part, at: event.at }];
+						return [
+							...current,
+							{
+								id,
+								part: event.part,
+								at: event.at,
+								...(event.visit === undefined ? {} : { visit: event.visit }),
+							},
+						];
 					},
 				);
 				if (!appended) rereadAfter(queryClient, runKeys.parts(event.runId));

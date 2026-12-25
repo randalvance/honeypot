@@ -68,6 +68,9 @@ interface Stage {
  * and `subagent bash <command>` for a call from a subagent. `bash hold <name>` is a command that runs until `<gateDir>/<id>-<name>.held` is deleted. `bash drift <command>` is a command the session makes with another input when it makes it again after a restart.
  * A session that the check stops ends `waiting` and resumes from its scratch folder. While `<gateDir>/<id>.resume.held` exists, a resume waits before its first call.
  * A brief `fail: <message>` ends the session failed after its calls.
+ * In a run that follows a workflow, a line `@<step> <call>` is a call of that step's visits only, and `@<step>#<n> <call>` of its nth visit only.
+ * A session that offers report_outcome and whose script does not call it reports the first outcome its step offers, as its last call.
+ * Only a run's first visit holds on `<gateDir>/<runId>.held`. A later visit holds only where its script says `bash hold <name>`.
  */
 export function createStubRuntime(config: {
 	readonly gateDir?: string;
@@ -303,14 +306,30 @@ export function createStubRuntime(config: {
 						return { output: "Updated README.md", isError: false };
 					},
 				};
+				const script = forStep(brief, session.step);
+				const plan = steps(script, stage, [editReadme]);
+				const [outcome] = session.step?.outcomes ?? [];
+				const report = agentToolName({ name: "report_outcome" });
+				if (
+					outcome !== undefined &&
+					!plan.some((planned) => planned.tool === report)
+				) {
+					plan.push(
+						...steps(
+							`tool report_outcome ${JSON.stringify({ outcome, note: `The stub reported ${outcome}.` })}`,
+							stage,
+							[],
+						),
+					);
+				}
 				const waiting = await play(
 					stage,
-					steps(brief, stage, [editReadme]),
+					plan,
 					cursor,
 					session.resume?.prompt !== undefined,
 				);
 				if (waiting) return { kind: "waiting", sessionId, call: waiting };
-				if (config.gateDir !== undefined) {
+				if (config.gateDir !== undefined && (session.step?.visit ?? 0) === 0) {
 					await hold(`${session.runId}.held`, signal, true);
 				}
 			} catch (error) {
@@ -406,6 +425,24 @@ export function createStubRuntime(config: {
 			return { kind: "finished", sessionId };
 		},
 	};
+}
+
+/** The script's lines for one step visit: the lines with no `@` prefix, and those whose prefix names the visit. */
+function forStep(
+	script: string,
+	step: { readonly id: string; readonly round: number } | undefined,
+): string {
+	return script
+		.split("\n")
+		.flatMap((line) => {
+			const scoped = /^@(\w+)(?:#(\d+))? (.*)$/.exec(line);
+			if (scoped === null) return [line];
+			const [, id, round, rest = ""] = scoped;
+			if (step === undefined || id !== step.id) return [];
+			if (round !== undefined && Number(round) !== step.round) return [];
+			return [rest];
+		})
+		.join("\n");
 }
 
 async function exists(path: string): Promise<boolean> {
