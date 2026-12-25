@@ -30,6 +30,8 @@ export interface Config {
 	readonly workspaceDir: string;
 	readonly github: GitHubConfig;
 	readonly runtime: RuntimeConfig;
+	/** The timed sync's period. Ten minutes unless set. */
+	readonly syncEveryMs?: number;
 }
 
 export interface RunningServer {
@@ -101,6 +103,9 @@ export async function start(config: Config): Promise<RunningServer> {
 		projects,
 		runs,
 		permissions,
+		...(config.syncEveryMs === undefined
+			? {}
+			: { syncEveryMs: config.syncEveryMs }),
 	});
 	const handle = getRequestListener(
 		createApp(

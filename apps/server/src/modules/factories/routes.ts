@@ -7,6 +7,8 @@ import {
 	FactoryChange,
 	FactoryId,
 	NewFactory,
+	PauseChange,
+	QueueMove,
 } from "./model.ts";
 import type { Factories } from "./store.ts";
 
@@ -25,6 +27,10 @@ export function factoriesRoute(factories: Factories) {
 			validate("json", AllFactoriesLimitChange),
 			(c) => c.json({ limit: factories.setLimit(c.req.valid("json")) }, 200),
 		)
+		.put("/pause", jsonBodyLimit, validate("json", PauseChange), (c) =>
+			c.json(factories.setPaused(c.req.valid("json")), 200),
+		)
+		.get("/inbox", (c) => c.json(factories.inbox(), 200))
 		.get("/:factoryId", validate("param", FactoryParam), (c) =>
 			c.json({ factory: factories.get(c.req.valid("param").factoryId) }, 200),
 		)
@@ -51,5 +57,29 @@ export function factoriesRoute(factories: Factories) {
 				const { factoryId, taskId } = c.req.valid("param");
 				return c.json({ factory: factories.retry(factoryId, taskId) }, 200);
 			},
+		)
+		.post(
+			"/:factoryId/tasks/:taskId/move",
+			validate("param", TaskParam),
+			jsonBodyLimit,
+			validate("json", QueueMove),
+			(c) => {
+				const { factoryId, taskId } = c.req.valid("param");
+				return c.json(
+					{ factory: factories.move(factoryId, taskId, c.req.valid("json")) },
+					200,
+				);
+			},
+		)
+		.post(
+			"/:factoryId/tasks/:taskId/take-out",
+			validate("param", TaskParam),
+			(c) => {
+				const { factoryId, taskId } = c.req.valid("param");
+				return c.json({ factory: factories.takeOut(factoryId, taskId) }, 200);
+			},
+		)
+		.get("/:factoryId/ledger", validate("param", FactoryParam), (c) =>
+			c.json({ ledger: factories.ledger(c.req.valid("param").factoryId) }, 200),
 		);
 }

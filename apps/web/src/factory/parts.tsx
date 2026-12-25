@@ -3,18 +3,21 @@ import type {
 	AskingAgent,
 	FactoryId,
 	FactoryState,
+	FactoryTask,
 	FactoryTaskState,
 	ProjectSummary,
 	RunFailure,
 } from "@honeypot/server/api";
 import { Badge, Button, cn, toast } from "@primepaw/ui";
 import { useMutation } from "@tanstack/react-query";
-import { CircleAlertIcon, ShieldAlertIcon } from "lucide-react";
+import { CircleAlertIcon, PauseIcon, ShieldAlertIcon } from "lucide-react";
 import type { ReactNode } from "react";
+import { ticketRef } from "@/boards/parts";
 import { client, unwrap } from "@/lib/api";
 
 export const factoryStateWords: Record<FactoryState, string> = {
 	off: "Off",
+	paused: "Paused",
 	idle: "Idle",
 	running: "Running",
 	at_limit: "At its limit",
@@ -22,6 +25,7 @@ export const factoryStateWords: Record<FactoryState, string> = {
 
 const factoryTone: Record<FactoryState, string> = {
 	off: "border-dashed border-border text-muted-foreground",
+	paused: "border-warning/60 text-warning-foreground",
 	idle: "border-border text-foreground",
 	running: "bg-info/15 text-foreground",
 	at_limit: "border-warning/60 text-warning-foreground",
@@ -38,6 +42,7 @@ export function FactoryStateBadge({ state }: { state: FactoryState }) {
 				<span className="size-1.5 animate-pulse rounded-full bg-info" />
 			)}
 			{state === "at_limit" && <CircleAlertIcon />}
+			{state === "paused" && <PauseIcon />}
 			{factoryStateWords[state]}
 		</Badge>
 	);
@@ -82,6 +87,76 @@ export const failureWords: Record<RunFailure, string> = {
 	interrupted: "Interrupted",
 	cancelled: "Stopped",
 };
+
+/** Puts a blocked task first in the queue. */
+export function useRetry(factoryId: FactoryId) {
+	return useMutation({
+		mutationFn: (entry: FactoryTask) =>
+			unwrap(
+				client.api.factories[":factoryId"].tasks[":taskId"].retry.$post({
+					param: { factoryId, taskId: entry.task.id },
+				}),
+			),
+		onSuccess: (_, entry) =>
+			toast(`${ticketRef(entry.task)} is first in the queue`, {
+				description:
+					"Pickup starts a new run on a new branch when a slot frees.",
+			}),
+		onError: (error) => toast.error(error.message),
+	});
+}
+
+/** Stops the task's live run, if any, and takes it out of the factory until someone assigns it again. */
+export function useTakeOut(factoryId: FactoryId, onDone?: () => void) {
+	return useMutation({
+		mutationFn: (entry: FactoryTask) =>
+			unwrap(
+				client.api.factories[":factoryId"].tasks[":taskId"]["take-out"].$post({
+					param: { factoryId, taskId: entry.task.id },
+				}),
+			),
+		onSuccess: (_, entry) => {
+			toast(
+				entry.state === "in_flight" || entry.state === "waiting"
+					? `Stopped ${ticketRef(entry.task)}`
+					: `Took ${ticketRef(entry.task)} out of the factory`,
+				{
+					description:
+						"It is unassigned now. Assign it to an agent again to queue it.",
+				},
+			);
+			onDone?.();
+		},
+		onError: (error) => toast.error(error.message),
+	});
+}
+
+export function useMove(factoryId: FactoryId) {
+	return useMutation({
+		mutationFn: ({ entry, to }: { entry: FactoryTask; to: number }) =>
+			unwrap(
+				client.api.factories[":factoryId"].tasks[":taskId"].move.$post({
+					param: { factoryId, taskId: entry.task.id },
+					json: { to },
+				}),
+			),
+		onError: (error) => toast.error(error.message),
+	});
+}
+
+export function useSetPaused() {
+	return useMutation({
+		mutationFn: (paused: boolean) =>
+			unwrap(client.api.factories.pause.$put({ json: { paused } })),
+		onSuccess: ({ paused }) =>
+			toast(paused ? "Every factory is paused" : "Every factory resumed", {
+				description: paused
+					? "Runs at work finish. Nothing new starts, and every queue keeps its order."
+					: "Pickup starts queued tasks again as slots free.",
+			}),
+		onError: (error) => toast.error(error.message),
+	});
+}
 
 export function useSetFactory(factoryId: FactoryId) {
 	return useMutation({

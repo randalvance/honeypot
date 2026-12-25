@@ -58,6 +58,9 @@ export type {
 	FactorySummary,
 	FactoryTask,
 	FactoryTaskState,
+	InboxFactoryTask,
+	LedgerEntry,
+	LedgerTask,
 } from "./modules/factories/model.ts";
 export type {
 	ActionKind,

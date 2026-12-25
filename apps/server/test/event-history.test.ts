@@ -143,6 +143,19 @@ const storedRows: { [Type in ServerEventType]: [unknown, ...unknown[]] } = {
 			at: "2026-12-23T09:30:00.000Z",
 		},
 		{ type: "factory.changed", seq: 19, at: "2026-12-23T09:30:01.000Z" },
+		{
+			type: "factory.changed",
+			factoryId: "6b1f3d5a-8c2e-4f97-a0b4-3e5c7a9d1f26",
+			on: true,
+			seq: 20,
+			at: "2026-12-25T09:30:00.000Z",
+		},
+		{
+			type: "factory.changed",
+			paused: true,
+			seq: 21,
+			at: "2026-12-25T09:30:01.000Z",
+		},
 	],
 };
 

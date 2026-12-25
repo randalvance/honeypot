@@ -18,6 +18,7 @@ const Env = z.object({
 	HONEYPOT_RUNTIME: z.string().default("claude"),
 	HONEYPOT_CLAUDE_PATH: z.string().min(1).optional(),
 	HONEYPOT_STUB_GATE_DIR: z.string().min(1).optional(),
+	HONEYPOT_SYNC_EVERY_MS: z.coerce.number().int().min(1000).optional(),
 	GITHUB_API_URL: z.url().default("https://api.github.com"),
 	GITHUB_SERVER_URL: z.url().default("https://github.com"),
 });
@@ -66,6 +67,9 @@ const server = await start({
 		reloadToken: () => loadGitHubToken(process.env),
 	},
 	runtime: runtime.data,
+	...(env.data.HONEYPOT_SYNC_EVERY_MS === undefined
+		? {}
+		: { syncEveryMs: env.data.HONEYPOT_SYNC_EVERY_MS }),
 });
 console.log(`honeypot server listening on ${server.url.href}`);
 for (const signal of ["SIGINT", "SIGTERM"] as const) {

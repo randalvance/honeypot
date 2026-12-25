@@ -903,3 +903,173 @@ test("every row in every table stored before factories existed is still there af
 		});
 	});
 });
+
+test("every factory row stored before queue order and Pause all existed is still there after the upgrade, and a retried task still goes first", async () => {
+	const github = await startGitHubStub({
+		"acme/api": { defaultBranch: "main" },
+	});
+	onTestFinished(() => github.close());
+	const dbPath = tempDbPath();
+	const ids = {
+		project: randomUUID(),
+		agent: randomUUID(),
+		board: randomUUID(),
+		factory: randomUUID(),
+		retried: randomUUID(),
+		queued: randomUUID(),
+		failedRun: randomUUID(),
+	};
+	const at = "2026-12-23T10:00:00.000Z";
+	const old = databaseAt(dbPath, "0012_factories");
+	const insert = (sql: string, ...values: unknown[]) =>
+		old.prepare(sql).run(...values);
+	const profile = JSON.stringify({
+		systemPrompt: "",
+		skills: [],
+		mcpServers: {},
+	});
+	insert("insert into projects (id, name) values (?, 'Checkout')", ids.project);
+	insert(
+		"insert into project_repos (project_id, kind, key, default_branch) values (?, 'github', 'acme/api', 'main')",
+		ids.project,
+	);
+	insert(
+		"insert into agents (id, name, profile) values (?, 'Scout', ?)",
+		ids.agent,
+		profile,
+	);
+	insert(
+		"insert into permission_levels (subject, key, level) values (?, 'edit', 'allow')",
+		ids.agent,
+	);
+	insert(
+		"insert into boards (id, name, status_labels, last_synced_at, created_at) values (?, 'Launch', ?, ?, ?)",
+		ids.board,
+		JSON.stringify({
+			backlog: [],
+			ready: ["status: ready"],
+			in_progress: [],
+			in_review: [],
+			done: [],
+		}),
+		new Date().toISOString(),
+		at,
+	);
+	insert(
+		"insert into board_projects (board_id, project_id) values (?, ?)",
+		ids.board,
+		ids.project,
+	);
+	for (const [id, number] of [
+		[ids.queued, 11],
+		[ids.retried, 12],
+	] as const) {
+		insert(
+			`insert into tasks (id, project_id, repo_key, number, issue_url, issue_state, title, body, labels, assignees, agent_id, created_at, updated_at)
+			values (?, ?, 'acme/api', ?, ?, 'open', ?, '', ?, '[]', ?, ?, ?)`,
+			id,
+			ids.project,
+			number,
+			`https://github.com/acme/api/issues/${number}`,
+			`Task ${number}`,
+			JSON.stringify(["status: ready"]),
+			ids.agent,
+			at,
+			at,
+		);
+		insert(
+			"insert into task_events (task_id, at, kind, data) values (?, ?, 'assigned', ?)",
+			id,
+			at,
+			JSON.stringify({
+				agent: { id: ids.agent, name: "Scout" },
+				by: { kind: "person" },
+			}),
+		);
+	}
+	insert(
+		'insert into factories (id, board_id, "on", run_limit, created_at) values (?, ?, 0, 1, ?)',
+		ids.factory,
+		ids.board,
+		at,
+	);
+	insert("insert into factory_settings (id, run_limit) values (1, 3)");
+	insert(
+		`insert into runs (id, project_id, repo_kind, repo_key, repo_default_branch, agent_id, agent_name, brief, state, reason, message, started_at, ended_at, task_id, factory_id)
+		values (?, ?, 'github', 'acme/api', 'main', ?, 'Scout', 'Work on acme/api#12', 'failed', 'interrupted', 'the server stopped', ?, ?, ?, ?)`,
+		ids.failedRun,
+		ids.project,
+		ids.agent,
+		at,
+		at,
+		ids.retried,
+		ids.factory,
+	);
+	insert(
+		"insert into factory_retries (run_id, at) values (?, ?)",
+		ids.failedRun,
+		at,
+	);
+	insert(
+		"insert into events (type, at, data) values ('factory.changed', ?, ?)",
+		at,
+		JSON.stringify({ factoryId: ids.factory }),
+	);
+	const tables = [
+		"factories",
+		"factory_settings",
+		"factory_retries",
+		"runs",
+		"tasks",
+		"task_events",
+	];
+	const dump = (db: BetterSqlite3.Database) =>
+		Object.fromEntries(
+			tables.map((table) => [
+				table,
+				db.prepare(`select * from ${table} order by rowid`).all(),
+			]),
+		);
+	const before = dump(old);
+	old.close();
+
+	const server = await startFresh(dbPath, {
+		github: github.config,
+		runtime: { kind: "stub" },
+	});
+	const upgraded = new BetterSqlite3(dbPath, { readonly: true });
+	onTestFinished(() => {
+		upgraded.close();
+	});
+	const after = dump(upgraded);
+	expect(after.factory_settings, "Pause all starts off").toEqual([
+		{ id: 1, run_limit: 3, paused: 0 },
+	]);
+	expect({ ...after, factory_settings: before.factory_settings }).toEqual(
+		before,
+	);
+	expect(upgraded.pragma("foreign_key_check"), "no dangling reference").toEqual(
+		[],
+	);
+
+	const api = hc<AppType>(server.url.href).api;
+	const listed = await api.factories.$get();
+	if (listed.status !== 200) throw new Error("expected 200");
+	const list = await listed.json();
+	expect(list.paused).toBe(false);
+	expect(list.limit.runLimit).toBe(3);
+	const read = await api.factories[":factoryId"].$get({
+		param: { factoryId: ids.factory },
+	});
+	if (read.status !== 200) throw new Error("expected 200");
+	expect(
+		(await read.json()).factory.tasks.map((entry) => [
+			entry.task.issue.number,
+			entry.state,
+		]),
+		"the task retried before the upgrade still waits first",
+	).toEqual([
+		[12, "queued"],
+		[11, "queued"],
+	]);
+});

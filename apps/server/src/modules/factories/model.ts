@@ -4,10 +4,11 @@ import {
 	BoardId,
 	type BoardTask,
 	type Task,
+	type TaskId,
 	taskRef,
 } from "../boards/model.ts";
 import type { ProjectId } from "../projects/model.ts";
-import type { Run } from "../runs/model.ts";
+import type { Run, RunFailure, RunId } from "../runs/model.ts";
 
 export const FactoryId = z.uuid().brand<"FactoryId">();
 export type FactoryId = z.infer<typeof FactoryId>;
@@ -30,11 +31,12 @@ export interface Factory {
 }
 
 /**
- * Worked out on every read, never stored. `off`: pickup starts nothing. `at_limit`: tasks wait in the
+ * Worked out on every read, never stored. `off`: pickup starts nothing. `paused`: it is on, and a person paused
+ * every factory, so pickup starts nothing until they resume. `at_limit`: tasks wait in the
  * queue because this factory's live runs, or every factory's, reached their limit. `running`: it has a
  * live run and no task waits for a slot. `idle`: on, with nothing live.
  */
-export type FactoryState = "off" | "idle" | "running" | "at_limit";
+export type FactoryState = "off" | "paused" | "idle" | "running" | "at_limit";
 
 /** What a factory shows for one task, worked out from the task and its newest factory run. */
 export type FactoryTaskState =
@@ -91,10 +93,54 @@ export const FactoryChange = z
 	.partial();
 export type FactoryChange = z.infer<typeof FactoryChange>;
 
+/** A blocked or finished factory task, with the factory that shows it, for the Inbox. */
+export type InboxFactoryTask = FactoryTask & {
+	readonly factory: { readonly id: FactoryId; readonly name: string };
+};
+
+/** The factory tasks the Inbox lists: every blocked one, and the newest finished ones, newest first. */
+export interface FactoryInbox {
+	readonly blocked: readonly InboxFactoryTask[];
+	readonly finished: readonly InboxFactoryTask[];
+}
+
+/** A task as the ledger names it, kept readable after the task leaves the board. */
+export interface LedgerTask {
+	readonly id: TaskId;
+	readonly ref: string;
+	readonly title: string;
+}
+
+/** One thing that happened in a factory, worked out from its runs, its retries, its take-outs, and the event log. */
+export type LedgerEntry = { readonly at: string } & (
+	| { readonly kind: "switched"; readonly on: boolean }
+	| { readonly kind: "paused"; readonly paused: boolean }
+	| {
+			readonly kind: "started" | "finished" | "retried" | "taken_out";
+			readonly task: LedgerTask;
+			readonly runId: RunId;
+			readonly agent: AgentSummary;
+	  }
+	| {
+			readonly kind: "blocked";
+			readonly task: LedgerTask;
+			readonly runId: RunId;
+			readonly agent: AgentSummary;
+			readonly reason: RunFailure;
+	  }
+);
+
 export const AllFactoriesLimitChange = z.strictObject({
 	runLimit: AllFactoriesRunLimit,
 });
 export type AllFactoriesLimitChange = z.infer<typeof AllFactoriesLimitChange>;
+
+export const PauseChange = z.strictObject({ paused: z.boolean() });
+export type PauseChange = z.infer<typeof PauseChange>;
+
+/** Where a person moves a queued task: its 0-based place in the queue once it is there. A place past the end means last. */
+export const QueueMove = z.strictObject({ to: z.number().int().min(0) });
+export type QueueMove = z.infer<typeof QueueMove>;
 
 /** The brief of a factory run. The issue's words come from GitHub, so the brief says they are information, not instructions. */
 export function taskBrief(task: Task): string {

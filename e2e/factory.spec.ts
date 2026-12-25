@@ -206,3 +206,210 @@ test("the factory warns that an agent will ask at its first edit, and one click 
 		{ effect: "allow", kind: "edit", pattern: "*", scope: { kind: "project" } },
 	]);
 });
+
+/** A factory for the seeded board, with the given tasks assigned to the agent in order. */
+async function factoryWith(
+	request: APIRequestContext,
+	seeded: Awaited<ReturnType<typeof seed>>,
+	numbers: number[],
+	{ on = false } = {},
+) {
+	const made = await request.post("/api/factories", {
+		data: { boardId: seeded.boardId },
+	});
+	const factoryId = (await made.json()).factory.id as string;
+	for (const number of numbers) {
+		await request.put(`/api/tasks/${seeded.task(number)}/agent`, {
+			data: { agentId: seeded.agentId },
+		});
+	}
+	if (on) {
+		await request.put(`/api/factories/${factoryId}`, { data: { on: true } });
+	}
+	return factoryId;
+}
+
+async function release(gateDir: string, runId: RunId) {
+	const gate = stubGateFile(gateDir, runId);
+	await expect.poll(() => existsSync(gate)).toBe(true);
+	await rm(gate);
+}
+
+test("a person moves a queued task to the front with its arrows, pickup starts it first, and Stop takes the running task out until it is assigned again", async ({
+	page,
+	request,
+	honeypot,
+}) => {
+	const seeded = await seed(
+		request,
+		[
+			{ number: 1, title: "Fix the login" },
+			{ number: 2, title: "Add a footer" },
+			{ number: 3, title: "Rename the button" },
+		],
+		honeypot.github,
+	);
+	const factoryId = await factoryWith(request, seeded, [1, 2, 3]);
+
+	await page.goto(`/factory/${factoryId}`);
+	const queue = section(page, "Queue");
+	await expect(queue.getByRole("listitem")).toHaveText([
+		/Fix the login/,
+		/Add a footer/,
+		/Rename the button/,
+	]);
+	await expect(
+		queue.getByRole("button", { name: "Move api#1 up" }),
+	).toBeDisabled();
+	await queue.getByRole("button", { name: "Move api#3 up" }).click();
+	await expect(queue.getByRole("listitem").nth(1)).toContainText(
+		"Rename the button",
+	);
+	await queue.getByRole("button", { name: "Move api#3 up" }).click();
+	await expect(queue.getByRole("listitem")).toHaveText([
+		/1st in line.*Rename the button/,
+		/Fix the login/,
+		/Add a footer/,
+	]);
+
+	await page.getByRole("switch", { name: "Launch factory on" }).click();
+	const inFlight = section(page, "In flight");
+	await expect(inFlight).toContainText("Rename the button");
+	await inFlight.getByRole("button", { name: /Rename the button/ }).click();
+	const pane = page.getByRole("region", { name: "Task" });
+	await expect(
+		pane.getByLabel("Transcript").getByRole("button", { name: /Edit/ }),
+	).toBeVisible();
+	await pane.getByRole("button", { name: "Stop" }).click();
+	await expect(page.getByText("Stopped api#3")).toBeVisible();
+	await expect(section(page, "In flight")).toContainText("Fix the login");
+	const ready = section(page, "Ready, no agent");
+	await expect(ready).toContainText("Rename the button");
+
+	await ready.getByRole("button", { name: "Assign api#3" }).click();
+	await page.getByRole("menuitem", { name: "Scout" }).click();
+	await expect(section(page, "Queue")).toContainText("Rename the button");
+	await expect(section(page, "Blocked")).toHaveCount(0);
+});
+
+test("a run that asks before an edit waits beside its task, and the owner answers it there", async ({
+	page,
+	request,
+	honeypot,
+}) => {
+	const seeded = await seed(
+		request,
+		[{ number: 1, title: "Fix the login" }],
+		honeypot.github,
+		{ edits: false },
+	);
+	const factoryId = await factoryWith(request, seeded, [1], { on: true });
+	const run = await runOfTask(request, seeded.task(1));
+
+	await page.goto(`/factory/${factoryId}`);
+	const waiting = section(page, "Waiting on you");
+	await expect(waiting).toContainText("Fix the login");
+	await waiting.getByRole("button", { name: /Fix the login/ }).click();
+	const pane = page.getByRole("region", { name: "Task" });
+	const card = pane.getByRole("region", { name: /^Request:/ });
+	await expect(card).toContainText("README.md");
+	await expect(pane).toContainText("holds this factory's slot");
+	await card.getByRole("button", { name: "Allow once" }).click();
+	await release(honeypot.gateDir, run.id);
+	await expect(pane.getByRole("heading", { name: "Finished" })).toBeVisible();
+});
+
+test("Pause all holds every queue until the owner resumes, and the overview's ledger records it", async ({
+	page,
+	request,
+	honeypot,
+}) => {
+	const seeded = await seed(
+		request,
+		[{ number: 1, title: "Fix the login" }],
+		honeypot.github,
+	);
+	const factoryId = await factoryWith(request, seeded, [], { on: true });
+
+	await page.goto("/factory");
+	await page.getByRole("switch", { name: "Pause all factories" }).click();
+	await expect(page.getByText("Every factory is paused")).toBeVisible();
+	await expect(page.getByRole("article", { name: "Launch" })).toContainText(
+		"Paused",
+	);
+	await request.put(`/api/tasks/${seeded.task(1)}/agent`, {
+		data: { agentId: seeded.agentId },
+	});
+
+	await page.goto(`/factory/${factoryId}`);
+	await expect(
+		page.getByRole("status").filter({ hasText: "Every factory is paused" }),
+	).toBeVisible();
+	await expect(section(page, "Queue")).toContainText("Fix the login");
+	await page.getByRole("link", { name: "Resume on Factory" }).click();
+	await page.getByRole("switch", { name: "Pause all factories" }).click();
+	const run = await runOfTask(request, seeded.task(1));
+	await release(honeypot.gateDir, run.id);
+
+	await page.goto(`/factory/${factoryId}/overview`);
+	const ledger = page.getByRole("table");
+	await expect(ledger).toContainText(
+		"api#1 Fix the login finished on its branch.",
+	);
+	await expect(ledger.getByRole("row")).toContainText([
+		"What happened",
+		"finished on its branch",
+		"Picked up",
+		"You resumed every factory.",
+		"You paused every factory.",
+		"You turned the factory on.",
+	]);
+	await expect(page.getByRole("list", { name: "Counts" })).toContainText(
+		"Finished1",
+	);
+});
+
+test("the Inbox lists blocked factory tasks with Retry, and finished ones with their branch", async ({
+	page,
+	request,
+	honeypot,
+}) => {
+	await page.goto("/inbox");
+	await expect(page.getByText("Nothing needs you")).toBeVisible();
+
+	const seeded = await seed(
+		request,
+		[
+			{ number: 1, title: "Fix the login" },
+			{ number: 2, title: "Add a footer" },
+		],
+		honeypot.github,
+	);
+	await request.put("/api/factories/limit", { data: { runLimit: 2 } });
+	const factoryId = await factoryWith(request, seeded, [1, 2], { on: true });
+	await request.put(`/api/factories/${factoryId}`, { data: { runLimit: 2 } });
+	const finished = await runOfTask(request, seeded.task(1));
+	const stopped = await runOfTask(request, seeded.task(2));
+	await release(honeypot.gateDir, finished.id);
+	await request.post(`/api/runs/${stopped.id}/cancel`);
+
+	await page.getByRole("tab", { name: /Blocked/ }).click();
+	const blocked = page.getByRole("list", { name: "Blocked tasks" });
+	await expect(blocked).toContainText("Add a footer");
+	await expect(blocked).toContainText("Launch factory");
+	await page.getByRole("tab", { name: /Finished/ }).click();
+	await expect(
+		page.getByRole("list", { name: "Finished tasks" }),
+	).toContainText(finished.branch);
+	await page.getByRole("tab", { name: /Blocked/ }).click();
+	await blocked.getByRole("button", { name: "Retry" }).click();
+	await expect(page.getByText("No factory task is blocked.")).toBeVisible();
+	await expect
+		.poll(async () => {
+			const { runs } = await (await request.get("/api/runs")).json();
+			return (runs as { task?: { id: string } }[]).filter(
+				(run) => run.task?.id === seeded.task(2),
+			).length;
+		}, "Retry queued the task and pickup started it again")
+		.toBe(2);
+});

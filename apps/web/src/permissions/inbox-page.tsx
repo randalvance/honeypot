@@ -1,19 +1,41 @@
-import type { PermissionRequest } from "@honeypot/server/api";
-import { NativeSelect, NativeSelectOption } from "@primepaw/ui";
+import type { InboxFactoryTask, PermissionRequest } from "@honeypot/server/api";
+import {
+	BranchRef,
+	Button,
+	NativeSelect,
+	NativeSelectOption,
+	Tabs,
+	TabsContent,
+	TabsList,
+	TabsTrigger,
+} from "@primepaw/ui";
 import { useQuery } from "@tanstack/react-query";
+import { RotateCcwIcon } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router";
-import { type DecisionFilter, permissionQueries } from "@/lib/queries";
+import { ago, ticketRef } from "@/boards/parts";
+import { failureWords, useRetry } from "@/factory/parts";
+import {
+	type DecisionFilter,
+	factoryQueries,
+	permissionQueries,
+} from "@/lib/queries";
 import { useConflictNotice } from "@/permissions/conflict-notice";
 import { DecisionList } from "@/permissions/decision-list";
 import { RequestCard } from "@/permissions/request-card";
 import { FormError } from "@/projects/form-error";
 
-/** Every request nobody answered yet, oldest first, wherever its chat or run is. */
+/** What needs the owner: requests nobody answered yet, factory tasks that are blocked, and factory tasks that finished. */
 export function InboxPage() {
 	const waiting = useQuery(permissionQueries.waiting());
+	const factories = useQuery(factoryQueries.inbox());
 	const requests = (waiting.data ?? []) as PermissionRequest[];
+	const blocked = factories.data?.blocked ?? [];
+	const finished = factories.data?.finished ?? [];
 	const { notice, onConflict } = useConflictNotice();
+	const [tab, setTab] = useState("needs");
+	const loaded = waiting.data !== undefined && factories.data !== undefined;
+	const nothing = loaded && requests.length === 0 && blocked.length === 0;
 	return (
 		<div className="mx-auto flex w-full max-w-3xl flex-col gap-4">
 			<div className="flex items-baseline justify-between gap-3">
@@ -25,32 +47,173 @@ export function InboxPage() {
 					Permission history
 				</Link>
 			</div>
-			<p className="text-sm text-muted-foreground">
-				Agents that stopped to ask. Each one waits until you answer, and waiting
-				never turns into Allow. An Allow here is sent after five seconds, so you
-				can undo it. A Deny is sent at once.
-			</p>
 			{notice}
-			<FormError error={waiting.error} />
-			{waiting.data && requests.length === 0 && (
-				<p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">
-					Nothing is waiting for you.
+			<FormError error={waiting.error ?? factories.error} />
+			{nothing && (
+				<div className="rounded-xl border border-dashed p-6 text-center">
+					<p className="text-sm font-medium">Nothing needs you</p>
+					<p className="mt-1 text-sm text-muted-foreground">
+						No requests and no blocked factory tasks are waiting.
+					</p>
+					<Link
+						to="/factory"
+						className="mt-2 inline-block text-sm text-link underline"
+					>
+						See the factories
+					</Link>
+				</div>
+			)}
+			<Tabs value={tab} onValueChange={setTab}>
+				<TabsList>
+					<TabsTrigger value="needs">
+						Needs your answer <Count n={requests.length} />
+					</TabsTrigger>
+					<TabsTrigger value="blocked">
+						Blocked <Count n={blocked.length} />
+					</TabsTrigger>
+					<TabsTrigger value="finished">
+						Finished <Count n={finished.length} />
+					</TabsTrigger>
+				</TabsList>
+				<TabsContent value="needs" className="flex flex-col gap-4 pt-2">
+					<p className="text-sm text-muted-foreground">
+						Agents that stopped to ask. Each one waits until you answer, and
+						waiting never turns into Allow. An Allow here is sent after five
+						seconds, so you can undo it. A Deny is sent at once.
+					</p>
+					{waiting.data && requests.length === 0 && (
+						<p className="text-sm text-muted-foreground">
+							Nothing is waiting for you.
+						</p>
+					)}
+					<ul aria-label="Waiting requests" className="flex flex-col gap-4">
+						{requests.map((request, index) => (
+							<li key={request.id}>
+								<RequestCard
+									request={request}
+									undoAllow
+									showOwner
+									onConflict={onConflict}
+									shortcut={index === 0 && tab === "needs"}
+								/>
+							</li>
+						))}
+					</ul>
+				</TabsContent>
+				<TabsContent value="blocked" className="flex flex-col gap-4 pt-2">
+					<p className="text-sm text-muted-foreground">
+						Factory tasks whose run failed. Pickup leaves each one alone until
+						you retry it.
+					</p>
+					{factories.data && blocked.length === 0 && (
+						<p className="text-sm text-muted-foreground">
+							No factory task is blocked.
+						</p>
+					)}
+					<ul aria-label="Blocked tasks" className="flex flex-col gap-3">
+						{blocked.map((entry) => (
+							<li key={entry.task.id}>
+								<BlockedCard entry={entry} />
+							</li>
+						))}
+					</ul>
+				</TabsContent>
+				<TabsContent value="finished" className="flex flex-col gap-4 pt-2">
+					<p className="text-sm text-muted-foreground">
+						The newest factory tasks that finished, each on its own branch.
+					</p>
+					{factories.data && finished.length === 0 && (
+						<p className="text-sm text-muted-foreground">
+							No factory task has finished yet.
+						</p>
+					)}
+					<ul aria-label="Finished tasks" className="flex flex-col gap-3">
+						{finished.map((entry) => (
+							<li key={entry.task.id}>
+								<FinishedCard entry={entry} />
+							</li>
+						))}
+					</ul>
+				</TabsContent>
+			</Tabs>
+		</div>
+	);
+}
+
+function Count({ n }: { n: number }) {
+	return (
+		<span className="ml-1 text-xs text-muted-foreground tabular-nums">{n}</span>
+	);
+}
+
+function TaskHeading({
+	entry,
+	label,
+}: {
+	entry: InboxFactoryTask;
+	label: string;
+}) {
+	return (
+		<>
+			<p className="text-xs text-muted-foreground">
+				{label} · {entry.factory.name} factory
+				{entry.run &&
+					"at" in entry.run.state &&
+					` · ${ago(entry.run.state.at)}`}
+			</p>
+			<h3 className="text-sm font-medium">
+				<span className="mr-1.5 font-mono text-xs text-muted-foreground">
+					{ticketRef(entry.task)}
+				</span>
+				{entry.task.title}
+			</h3>
+		</>
+	);
+}
+
+function BlockedCard({ entry }: { entry: InboxFactoryTask }) {
+	const retry = useRetry(entry.factory.id);
+	const state = entry.run?.state;
+	return (
+		<article className="rounded-lg border border-l-2 border-l-destructive bg-card px-3 py-3">
+			<TaskHeading entry={entry} label="Blocked" />
+			{state?.kind === "failed" && (
+				<p className="mt-1 text-sm text-muted-foreground">
+					{failureWords[state.reason]}: {state.message}
 				</p>
 			)}
-			<ul aria-label="Waiting requests" className="flex flex-col gap-4">
-				{requests.map((request, index) => (
-					<li key={request.id}>
-						<RequestCard
-							request={request}
-							undoAllow
-							showOwner
-							onConflict={onConflict}
-							shortcut={index === 0}
-						/>
-					</li>
-				))}
-			</ul>
-		</div>
+			<FormError error={retry.error} />
+			<div className="mt-2 flex flex-wrap gap-2">
+				<Button
+					size="sm"
+					disabled={retry.isPending}
+					onClick={() => retry.mutate(entry)}
+				>
+					<RotateCcwIcon /> Retry
+				</Button>
+				<Button variant="outline" size="sm" asChild>
+					<Link to={`/factory/${entry.factory.id}/tasks/${entry.task.id}`}>
+						Open task
+					</Link>
+				</Button>
+			</div>
+		</article>
+	);
+}
+
+function FinishedCard({ entry }: { entry: InboxFactoryTask }) {
+	return (
+		<article className="rounded-lg border border-l-2 border-l-success bg-card px-3 py-3">
+			<TaskHeading entry={entry} label="Finished" />
+			{entry.run && <BranchRef name={entry.run.branch} className="mt-1.5" />}
+			<div className="mt-2">
+				<Button variant="outline" size="sm" asChild>
+					<Link to={`/factory/${entry.factory.id}/tasks/${entry.task.id}`}>
+						Open task
+					</Link>
+				</Button>
+			</div>
+		</article>
 	);
 }
 
