@@ -54,6 +54,8 @@ export const ServerEvent = z.discriminatedUnion("type", [
 		on: z.boolean().optional(),
 		paused: z.boolean().optional(),
 	}),
+	/** Honeypot pushed a finished factory run's branch and opened its pull request, failed to, read a new state of it from GitHub, or a person asked it to try again. */
+	z.object({ type: z.literal("pull_request.changed"), runId: RunId }),
 	/** The levels or rules of the companion or one agent changed. */
 	z.object({
 		type: z.literal("permissions.changed"),

@@ -1,6 +1,6 @@
 # ADR 0008: A factory starts runs for assigned ready tasks, without a command
 
-- Status: accepted. [ADR 0009](0009-factory-queue-pause-and-timed-sync.md) changes the queue order and the sync, and adds Pause all and taking a task out.
+- Status: accepted. [ADR 0009](0009-factory-queue-pause-and-timed-sync.md) changes the queue order and the sync, and adds Pause all and taking a task out. [ADR 0010](0010-factory-pull-requests.md) opens a pull request for each finished task.
 - Date: 2026-12-23
 
 ## Context

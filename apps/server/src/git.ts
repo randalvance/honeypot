@@ -60,7 +60,16 @@ const pointsGitElsewhere = new Set([
 	"GIT_NAMESPACE",
 ]);
 
-/** Runs git in `cwd` and resolves with its trimmed output, or rejects with git's first line of stderr. */
+/** A git process that failed. The message holds stderr's first line, and `stderr` all of it. */
+export class GitError extends Error {
+	readonly stderr: string;
+	constructor(message: string, stderr: string) {
+		super(message);
+		this.stderr = stderr;
+	}
+}
+
+/** Runs git in `cwd` and resolves with its trimmed output, or rejects with a `GitError`. */
 export function git(
 	cwd: string,
 	args: readonly string[],
@@ -91,7 +100,7 @@ export function git(
 			(error, stdout, stderr) => {
 				if (error === null) return resolve(stdout.trim());
 				const detail = stderr.trim().split("\n")[0] || error.message;
-				reject(new Error(`git ${args[0]}: ${detail}`));
+				reject(new GitError(`git ${args[0]}: ${detail}`, stderr.trim()));
 			},
 		);
 	});

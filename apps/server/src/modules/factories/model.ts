@@ -8,6 +8,7 @@ import {
 	taskRef,
 } from "../boards/model.ts";
 import type { ProjectId } from "../projects/model.ts";
+import type { PullRequest } from "../pull-requests/model.ts";
 import type { Run, RunFailure, RunId } from "../runs/model.ts";
 
 export const FactoryId = z.uuid().brand<"FactoryId">();
@@ -50,9 +51,16 @@ export type FactoryTask =
 	/** Eligible, with no factory run yet, or retried after its newest one failed. `run` is that failed run. */
 	| { readonly state: "queued"; readonly task: BoardTask; readonly run?: Run }
 	| {
-			readonly state: Exclude<FactoryTaskState, "queued">;
+			readonly state: Exclude<FactoryTaskState, "queued" | "finished">;
 			readonly task: BoardTask;
 			readonly run: Run;
+	  }
+	| {
+			readonly state: "finished";
+			readonly task: BoardTask;
+			readonly run: Run;
+			/** What became of the run's branch on GitHub. */
+			readonly pullRequest: PullRequest;
 	  };
 
 /** An agent whose factory runs will stop and ask: at its first edit in each listed project, and before each command. */
@@ -98,10 +106,14 @@ export type InboxFactoryTask = FactoryTask & {
 	readonly factory: { readonly id: FactoryId; readonly name: string };
 };
 
-/** The factory tasks the Inbox lists: every blocked one, and the newest finished ones, newest first. */
+/**
+ * The factory tasks the Inbox lists: every blocked one, the newest finished ones, and every finished one whose pull
+ * request waits on a person, because it is open on GitHub, Honeypot is opening it, or opening it failed. Newest first.
+ */
 export interface FactoryInbox {
 	readonly blocked: readonly InboxFactoryTask[];
 	readonly finished: readonly InboxFactoryTask[];
+	readonly pullRequests: readonly InboxFactoryTask[];
 }
 
 /** A task as the ledger names it, kept readable after the task leaves the board. */

@@ -433,6 +433,7 @@ export const staleAfter: {
 		factoryKeys.all,
 	],
 	"factory.changed": () => [factoryKeys.all],
+	"pull_request.changed": () => [factoryKeys.all],
 	// A level or a rule also changes what a waiting request's card says, and which agents a factory warns about.
 	"permissions.changed": (event) => [
 		permissionKeys.subject(event.subject),

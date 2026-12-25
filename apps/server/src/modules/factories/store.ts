@@ -16,6 +16,7 @@ import type { PermissionsStore } from "../permissions/store.ts";
 import type { ProjectId, RepoRef } from "../projects/model.ts";
 import { repoKey, sameRepoKey } from "../projects/model.ts";
 import type { Projects } from "../projects/store.ts";
+import type { PullRequests } from "../pull-requests/store.ts";
 import type { Run, RunId, TaskRun } from "../runs/model.ts";
 import { runs as runRows } from "../runs/schema.ts";
 import type { Runs } from "../runs/store.ts";
@@ -123,10 +124,11 @@ export function createFactories(deps: {
 	readonly projects: Projects;
 	readonly runs: Runs;
 	readonly permissions: PermissionsStore;
+	readonly pullRequests: PullRequests;
 	/** The sync period of the timed sync. */
 	readonly syncEveryMs?: number;
 }): Factories {
-	const { db, boards, projects, runs, permissions } = deps;
+	const { db, boards, projects, runs, permissions, pullRequests } = deps;
 	const syncEveryMs = deps.syncEveryMs ?? defaultSyncEveryMs;
 	let started = false;
 	let closing: Promise<void> | undefined;
@@ -278,6 +280,12 @@ export function createFactories(deps: {
 			if (retriedAt !== undefined) return Date.parse(retriedAt) - retriedBefore;
 			return seq ?? Number.MAX_SAFE_INTEGER;
 		};
+		const pulls = pullRequests.of(
+			read,
+			[...newest.values()].flatMap(({ run }) =>
+				run.state.kind === "succeeded" ? [run.id] : [],
+			),
+		);
 		const queue: FactoryTask[] = [];
 		const rest: FactoryTask[] = [];
 		const readyWithoutAgent: BoardTask[] = [];
@@ -305,7 +313,12 @@ export function createFactories(deps: {
 					rest.push({ state: "waiting", task, run });
 					break;
 				case "succeeded":
-					rest.push({ state: "finished", task, run });
+					rest.push({
+						state: "finished",
+						task,
+						run,
+						pullRequest: pulls.get(run.id) ?? { state: "opening" },
+					});
 					break;
 				case "failed":
 					if (retriedAt !== undefined && eligible(task)) {
@@ -718,6 +731,7 @@ export function createFactories(deps: {
 		inbox() {
 			const blocked: InboxFactoryTask[] = [];
 			const finished: InboxFactoryTask[] = [];
+			const toReview: InboxFactoryTask[] = [];
 			for (const row of db.read
 				.select()
 				.from(factories)
@@ -727,7 +741,11 @@ export function createFactories(deps: {
 				const factory = { id: found.id, name: found.board.name };
 				for (const entry of found.tasks) {
 					if (entry.state === "blocked") blocked.push({ ...entry, factory });
-					if (entry.state === "finished") finished.push({ ...entry, factory });
+					if (entry.state !== "finished") continue;
+					finished.push({ ...entry, factory });
+					if (["open", "opening", "failed"].includes(entry.pullRequest.state)) {
+						toReview.push({ ...entry, factory });
+					}
 				}
 			}
 			const endedAt = (entry: InboxFactoryTask) =>
@@ -739,6 +757,7 @@ export function createFactories(deps: {
 			return {
 				blocked: blocked.sort(newestFirst),
 				finished: finished.sort(newestFirst).slice(0, inboxFinished),
+				pullRequests: toReview.sort(newestFirst),
 			};
 		},
 

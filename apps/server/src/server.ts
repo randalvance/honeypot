@@ -12,11 +12,15 @@ import { createSkillsLibrary } from "./modules/agents/skills.ts";
 import { createAgents } from "./modules/agents/store.ts";
 import { createBoards } from "./modules/boards/store.ts";
 import { createChats } from "./modules/chat/store.ts";
-import { createFactories } from "./modules/factories/store.ts";
+import {
+	createFactories,
+	defaultSyncEveryMs,
+} from "./modules/factories/store.ts";
 import { createPermissions } from "./modules/permissions/store.ts";
 import { createGitHub, type GitHubConfig } from "./modules/projects/github.ts";
 import { createLocalRepos } from "./modules/projects/local.ts";
 import { createProjects } from "./modules/projects/store.ts";
+import { createPullRequests } from "./modules/pull-requests/store.ts";
 import type { RuntimeConfig } from "./modules/runs/runtime.ts";
 import { createRuns } from "./modules/runs/store.ts";
 
@@ -41,7 +45,7 @@ export interface RunningServer {
 	stop(): Promise<void>;
 }
 
-/** Listens on loopback only, commits `server.started`, fails the runs that a previous process left running, then starts pickup. A failed start writes nothing and leaves nothing open. */
+/** Listens on loopback only, commits `server.started`, fails the runs that a previous process left running, then starts pickup and the pull requests of finished factory runs. A failed start writes nothing and leaves nothing open. */
 export async function start(config: Config): Promise<RunningServer> {
 	mkdirSync(dirname(config.dbPath), { recursive: true });
 	mkdirSync(config.skillsDir, { recursive: true });
@@ -97,12 +101,21 @@ export async function start(config: Config): Promise<RunningServer> {
 			else runs.cancel(owner.runId);
 		},
 	});
+	const pullRequests = createPullRequests({
+		db,
+		runs,
+		boards,
+		github,
+		workspaceDir: config.workspaceDir,
+		readEveryMs: config.syncEveryMs ?? defaultSyncEveryMs,
+	});
 	const factories = createFactories({
 		db,
 		boards,
 		projects,
 		runs,
 		permissions,
+		pullRequests,
 		...(config.syncEveryMs === undefined
 			? {}
 			: { syncEveryMs: config.syncEveryMs }),
@@ -118,6 +131,7 @@ export async function start(config: Config): Promise<RunningServer> {
 			boards,
 			permissions,
 			factories,
+			pullRequests,
 		).fetch,
 	);
 	const responses = new Set<ServerResponse>();
@@ -136,6 +150,7 @@ export async function start(config: Config): Promise<RunningServer> {
 		runs.recover();
 		chats.recover();
 		factories.start();
+		pullRequests.start();
 	} catch (error) {
 		http.close();
 		db.close();
@@ -158,7 +173,7 @@ export async function start(config: Config): Promise<RunningServer> {
 		// An ended SSE response still leaves its keep-alive socket holding close() open.
 		http.closeAllConnections();
 		await closed;
-		await factories.close();
+		await Promise.all([factories.close(), pullRequests.close()]);
 		await Promise.all([runs.close(), chats.close(), boards.close()]);
 		db.close();
 	};

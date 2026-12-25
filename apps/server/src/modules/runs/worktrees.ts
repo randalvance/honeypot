@@ -70,27 +70,13 @@ export function createWorktrees(deps: {
 		});
 		return result;
 	};
-	const origin = (repo: RepoRef) => {
-		switch (repo.kind) {
-			case "github":
-				return {
-					bare: join(
-						dir,
-						"repos",
-						repo.owner.toLowerCase(),
-						`${repo.name.toLowerCase()}.git`,
-					),
-					url: new URL(`${repo.owner}/${repo.name}.git`, serverRoot).href,
-				};
-			case "local": {
-				const hash = createHash("sha256").update(repo.path).digest("hex");
-				return {
-					bare: join(dir, "repos", "local", `${hash.slice(0, 16)}.git`),
-					url: repo.path,
-				};
-			}
-		}
-	};
+	const origin = (repo: RepoRef) => ({
+		bare: clonePath(dir, repo),
+		url:
+			repo.kind === "github"
+				? new URL(`${repo.owner}/${repo.name}.git`, serverRoot).href
+				: repo.path,
+	});
 	const locate = (runId: RunId) => ({
 		path: join(dir, "worktrees", `run-${runId}`),
 		branch: runBranch(runId),
@@ -236,6 +222,23 @@ export function createWorktrees(deps: {
 			return handle(runId, repo, agent);
 		},
 	};
+}
+
+/** Honeypot's bare clone of the repo under the workspace folder `dir`, which every run of the repo shares. */
+export function clonePath(dir: string, repo: RepoRef): string {
+	switch (repo.kind) {
+		case "github":
+			return join(
+				resolve(dir),
+				"repos",
+				repo.owner.toLowerCase(),
+				`${repo.name.toLowerCase()}.git`,
+			);
+		case "local": {
+			const hash = createHash("sha256").update(repo.path).digest("hex");
+			return join(resolve(dir), "repos", "local", `${hash.slice(0, 16)}.git`);
+		}
+	}
 }
 
 const commitConfig = { "commit.gpgsign": "false", "core.hooksPath": devNull };

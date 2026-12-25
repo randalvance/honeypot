@@ -44,7 +44,7 @@ This page defines the words Honeypot uses and the data shape behind each one. Co
 | Permission request | One tool call that stopped to ask its owner. It waits until it is answered or withdrawn, however long that takes. |
 | Answer | What a person decides on a request: allow once, always allow with a rule, deny, deny with a note, or stop the task. |
 | Permission decision | One line of history: an action that was allowed, denied, or cancelled, and who or what decided. |
-| Inbox | What needs the owner: every request that waits for an answer, every blocked factory task, and the newest finished factory tasks. |
+| Inbox | What needs the owner: every request that waits for an answer, every blocked factory task, every pull request from the factory that waits on a person, and the newest finished factory tasks. |
 | Handoff | A recorded transition inside a run. It carries the artifacts from one agent to the next. Handoffs arrive with workflows. |
 | Board | A named kanban view of the tasks of one or more projects, with one column for each task status. Its status labels decide each task's column. A project can be on several boards. |
 | Factory | One board's automation, with an on/off switch. While it is on, pickup starts a run for each eligible task of the board, up to its run limit. A board has at most one factory. |
@@ -64,6 +64,8 @@ This page defines the words Honeypot uses and the data shape behind each one. Co
 | Timed sync | The issue sync that the server starts by itself for each board whose factory is on, once every sync period. |
 | Sync period | How long the timed sync waits after a board's last sync, failed or not. Ten minutes. |
 | A run's task | The task a factory run works on, with the factory that started it. A run started by hand has none. |
+| Pull request | The GitHub pull request that Honeypot opens from a finished factory run's branch, after the run ends. Its body closes the task's issue. A person reviews and merges it on GitHub. Honeypot never merges. |
+| Pull request state | What became of a finished factory run's branch: opening, held, failed, or GitHub's own open, closed, or merged. |
 
 ## Data shape
 
@@ -289,7 +291,14 @@ type FactoryTaskState = "queued" | "in_flight" | "waiting" | "blocked" | "finish
 type FactoryTask =
 	/** `run` is the failed run of a retried task. */
 	| { state: "queued"; task: BoardTask; run?: Run }
-	| { state: Exclude<FactoryTaskState, "queued">; task: BoardTask; run: Run };
+	| { state: Exclude<FactoryTaskState, "queued" | "finished">; task: BoardTask; run: Run }
+	| { state: "finished"; task: BoardTask; run: Run; pullRequest: PullRequest };
+
+type PullRequest =
+	| { state: "opening" }
+	| { state: "held" }
+	| { state: "failed"; step: "push" | "open"; message: string; at: string }
+	| { state: "open" | "closed" | "merged"; number: number; url: string; at: string };
 
 /** An agent whose factory runs will stop and ask: at its first edit in each listed project, and before each command. */
 interface AskingAgent {
@@ -322,6 +331,8 @@ type InboxFactoryTask = FactoryTask & { factory: { id: FactoryId; name: string }
 interface FactoryInbox {
 	blocked: InboxFactoryTask[];
 	finished: InboxFactoryTask[];
+	/** Finished tasks whose pull request is open, opening, or failed. */
+	pullRequests: InboxFactoryTask[];
 }
 
 /** A task as the ledger names it: `ref` is `owner/name#number`. */
@@ -479,6 +490,8 @@ A run copies its repo and its agent's name when it starts, so it reads the same 
 
 A factory's state is worked out on every read and never stored. `off` means its switch is off. `paused` means it is on and Pause all is set. `at_limit` means a task waits in the queue because the factory's live runs, or every factory's, reached their limit. `running` means it has a live run and no task waits for a slot. `idle` means it is on with nothing live. A factory task's state comes from the task and its newest factory run, from any factory: none, a retried failed run, or a failed run the task was taken out after, is `queued` while the task is eligible; `running` is `in_flight`; `waiting` is `waiting`; `failed` is `blocked`; `succeeded` is `finished`. A factory shows a task that is no longer eligible only while it has a factory run. `live` counts the factory's runs that are `running` or `waiting`. `attention` is the first task that waits on the owner, or else the first blocked one. `tasks` lists the queue first, in queue order, then the rest, newest run first. A task's place in the queue is the id of its newest `assigned` activity entry, unless a person moved it or Retry put it first for that same assignment: then it is the stored place, on the same scale. Each factory stores its own places, so a task on two boards can hold a different place in each queue. A move stores a place halfway between its new neighbours, so only the moved task has one; when two neighbours share a place, the move stores a place for every queued task. Assigning the task again drops its stored place. The ledger lists the 30 newest entries. The Inbox's `finished` lists the 20 newest finished tasks. `readyWithoutAgent` lists the open tasks in the ready column that nobody assigned. `asking` lists the agents of queued and live tasks whose level for edits is Ask with no rule that allows every edit in the task's project, and those whose level for commands is Ask. The run limit is 1 to 5 and starts at 1. The limit across all factories is 1 to 10 and starts at 2.
 
+A finished factory task's `pullRequest` says what became of its run's branch. `opening` means Honeypot pushes the branch and opens the pull request now, or at its next start. `held` means the run finished before Honeypot opened pull requests, so nothing happens until a person asks for one. `failed` means the push (`push`) or the request to GitHub (`open`) failed, with the message, and nothing happens until a person retries. `open`, `closed`, and `merged` are GitHub's state as Honeypot last read it, with the pull request's number and page. The pull request goes to the GitHub repo of the task's issue, from a branch of the same name as the run's, `honeypot/run-<id>`, into that repo's default branch. Its title is the issue's title. Its body starts with `Closes #<number>`, says that a Honeypot agent made the change and that a person merges it, and quotes the issue's title in a code block marked as written outside Honeypot. The Inbox's `pullRequests` lists every finished task whose pull request is `open`, `opening`, or `failed`, newest first.
+
 A chat stores its agent snapshot, optional project and repo, and `claudeSessionId` once the runtime reports one. Follow-up turns pass that session id back to the runtime to continue the same conversation. Each assistant message accumulates `TranscriptPart` entries as the runtime streams them.
 
 A task belongs to one project and one issue, so two projects that share a repo each have their own task for an issue. `assignees` holds the issue's GitHub logins, and `agent` is the Honeypot agent a person assigned the task to. The two are separate, and `agent` is never written to GitHub. `synced` says what the last sync of the task's repo did to it. `updatedAt` is when the issue last changed on GitHub. An issue state of `missing` means GitHub no longer shows the issue: it was deleted or transferred, or the token cannot read it. A `BoardTask` is a task as one board shows it: `status` is its column there, and `statusLabels` holds the task's labels that put it there. An `assigned` or `unassigned` entry keeps the agent's name as it was, so it reads the same after the agent is renamed or deleted. `TaskActor` has one kind, because Honeypot has no accounts and only a person assigns. A board's `lastSyncedAt` is the last sync that read every repo. A `failed` sync names each repo it could not read, and the other repos did sync. A failure's `repo` is a GitHub repo's key, or for `folder_unreadable` the path of a local repo whose origin could not be read. When workflows arrive, a task gains `playbook`.
@@ -502,7 +515,10 @@ A `SkillRef` is the name of a folder directly under the skills library. `mcpServ
 - A run starts `running` and ends `succeeded` or `failed` once. An ended run never changes.
 - A run that is `running` when the server stops ends `failed` with the reason `interrupted` when the server starts again. A run that is `waiting` stays `waiting`.
 - When the agent finishes, Honeypot commits whatever it left uncommitted, as one commit on the run's branch. A failed run commits nothing, and its worktree keeps the changes.
-- A run never pushes, and it never changes the repo's default branch.
+- A run never pushes, and it never changes the repo's default branch. Its agent never holds a GitHub credential.
+- After a factory run succeeds, Honeypot pushes the commit the run recorded as `head` to the run's own branch on GitHub, and nothing else. It never force-pushes, so a branch on GitHub that holds other commits stays as it is and the pull request fails at `push`. It then opens one pull request into the default branch, unless one from that branch already exists, open or not.
+- A finished factory task has at most one pull request. A restart, a retry, or a second server never opens a second one, and a failed push or pull request never runs the agent again.
+- Honeypot never merges, closes, or comments on a pull request or an issue. Merging the pull request closes the issue on GitHub, and the next sync moves the task to `done`.
 - A run on a local repo fetches the folder's default branch into Honeypot's own clone, so it starts from the last commit and never sees uncommitted changes. Honeypot never writes to the folder.
 - A chat runs at most one turn at a time. Sending a message while the chat is `running` or `waiting` fails with a conflict error.
 - A chat that names a `repo` also names its `projectId`, and that repo belongs to the project.
@@ -531,7 +547,7 @@ A `SkillRef` is the name of a folder directly under the skills library. `mcpServ
 - Nothing in Honeypot sets a task's status. A board works it out from the issue and the board's status labels: a closed issue is in `done` whatever its labels, and any other issue is in the furthest status that one of its labels names, or in `backlog` when none does.
 - A label names one status on a board, and a status can have several labels. Label names compare ignoring case, as on GitHub. Honeypot never creates or changes a label on GitHub.
 - Status labels belong to the board. Two boards can show one task in different columns, and saving a board's status labels moves its tasks at once, with no sync.
-- An issue sync starts when someone asks for it, or as the timed sync of a board whose factory is on, once the sync period has passed since the board's last sync, failed or not, and not before a spent rate limit resets. A timed sync is the same sync: it joins one already in flight, and it stops at a spent rate limit. It reads the open issues of every GitHub repo of the board's projects, without pull requests, and it never writes to GitHub. A local repo counts as the GitHub repo that its origin names.
+- An issue sync starts when someone asks for it, or as the timed sync of a board whose factory is on, once the sync period has passed since the board's last sync, failed or not, and not before a spent rate limit resets. A timed sync is the same sync: it joins one already in flight, and it stops at a spent rate limit. It reads the open issues of every GitHub repo of the board's projects, without pull requests, and it never writes to GitHub. Honeypot reads the state of each open or closed pull request after every sync that changed a task, and once every sync period. Only `merged` is final, because a closed pull request can be reopened. A local repo counts as the GitHub repo that its origin names.
 - A sync that finds no GitHub repo to read fails with a conflict error and changes no task. A local repo whose folder cannot be read fails the sync with `folder_unreadable` and keeps the origin it had, so its tasks still sync.
 - An issue sync creates a task for an issue it has not seen. For a task it knows, it copies the title, body, labels, assignees, and state. It is the only thing that creates a task or changes those fields.
 - A task never leaves a board because of GitHub. A closed issue keeps its task. An issue that GitHub no longer shows keeps its task, with the labels it last had.

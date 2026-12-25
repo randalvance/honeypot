@@ -68,7 +68,7 @@ export interface Run {
 	/** The agent as it was when the run started. A run outlives a renamed or deleted agent. */
 	readonly agent: AgentSummary;
 	readonly brief: string;
-	/** The run's own branch in Honeypot's clone. Honeypot never pushes it. */
+	/** The run's own branch in Honeypot's clone. Honeypot pushes it to GitHub once a factory run succeeds, and never for a run started by hand. */
 	readonly branch: string;
 	/** The run's own worktree on the server's disk. It stays after the run ends. */
 	readonly worktree: string;

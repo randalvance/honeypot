@@ -62,6 +62,7 @@ import {
 	useSetFactory,
 	useTakeOut,
 } from "@/factory/parts";
+import { PullRequestBadge, PullRequestStatus } from "@/factory/pull-request";
 import { FactorySettingsSheet } from "@/factory/settings-sheet";
 import { ApiRequestError } from "@/lib/api";
 import { agentQueries, factoryQueries, projectQueries } from "@/lib/queries";
@@ -450,8 +451,11 @@ function TaskRow({
 				<span className="flex items-center gap-2 text-xs text-muted-foreground">
 					{agent && <AgentAvatar name={agent.name} size="sm" />}
 					{agent?.name}
-					{entry.state === "finished" && run && (
-						<code className="ml-auto truncate font-mono">{run.branch}</code>
+					{entry.state === "finished" && (
+						<PullRequestBadge
+							pullRequest={entry.pullRequest}
+							className="ml-auto"
+						/>
 					)}
 					{entry.state === "blocked" && run?.state.kind === "failed" && (
 						<span className="ml-auto truncate">
@@ -765,12 +769,19 @@ function TaskEnd({
 						<CircleCheckIcon className="mt-0.5 size-4 shrink-0 text-success" />
 						<div className="min-w-0 flex-1 space-y-1.5">
 							<h3 className="text-sm font-medium">Finished</h3>
-							<BranchRef name={entry.run.branch} />
+							<div className="flex flex-wrap items-center gap-2">
+								<BranchRef name={entry.run.branch} />
+								<PullRequestBadge pullRequest={entry.pullRequest} />
+							</div>
 							<p className="text-xs text-muted-foreground">
 								Head <code className="font-mono">{state.head.slice(0, 7)}</code>
-								. Honeypot made the final commit. The branch stays on this
-								machine.
+								. Honeypot made the final commit, then pushes the branch and
+								opens a pull request. The agent never pushes.
 							</p>
+							<PullRequestStatus
+								runId={entry.run.id}
+								pullRequest={entry.pullRequest}
+							/>
 						</div>
 					</div>
 					<div className="mt-2">{runLink}</div>

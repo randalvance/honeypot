@@ -15,6 +15,7 @@ import { useState } from "react";
 import { Link } from "react-router";
 import { ago, ticketRef } from "@/boards/parts";
 import { failureWords, useRetry } from "@/factory/parts";
+import { PullRequestBadge, PullRequestStatus } from "@/factory/pull-request";
 import {
 	type DecisionFilter,
 	factoryQueries,
@@ -25,17 +26,22 @@ import { DecisionList } from "@/permissions/decision-list";
 import { RequestCard } from "@/permissions/request-card";
 import { FormError } from "@/projects/form-error";
 
-/** What needs the owner: requests nobody answered yet, factory tasks that are blocked, and factory tasks that finished. */
+/** What needs the owner: requests nobody answered yet, blocked factory tasks, pull requests from the factory to review, and factory tasks that finished. */
 export function InboxPage() {
 	const waiting = useQuery(permissionQueries.waiting());
 	const factories = useQuery(factoryQueries.inbox());
 	const requests = (waiting.data ?? []) as PermissionRequest[];
 	const blocked = factories.data?.blocked ?? [];
 	const finished = factories.data?.finished ?? [];
+	const pullRequests = factories.data?.pullRequests ?? [];
 	const { notice, onConflict } = useConflictNotice();
 	const [tab, setTab] = useState("needs");
 	const loaded = waiting.data !== undefined && factories.data !== undefined;
-	const nothing = loaded && requests.length === 0 && blocked.length === 0;
+	const nothing =
+		loaded &&
+		requests.length === 0 &&
+		blocked.length === 0 &&
+		pullRequests.length === 0;
 	return (
 		<div className="mx-auto flex w-full max-w-3xl flex-col gap-4">
 			<div className="flex items-baseline justify-between gap-3">
@@ -53,7 +59,7 @@ export function InboxPage() {
 				<div className="rounded-xl border border-dashed p-6 text-center">
 					<p className="text-sm font-medium">Nothing needs you</p>
 					<p className="mt-1 text-sm text-muted-foreground">
-						No requests and no blocked factory tasks are waiting.
+						No requests, blocked factory tasks, or pull requests are waiting.
 					</p>
 					<Link
 						to="/factory"
@@ -70,6 +76,9 @@ export function InboxPage() {
 					</TabsTrigger>
 					<TabsTrigger value="blocked">
 						Blocked <Count n={blocked.length} />
+					</TabsTrigger>
+					<TabsTrigger value="prs">
+						PRs to approve <Count n={pullRequests.length} />
 					</TabsTrigger>
 					<TabsTrigger value="finished">
 						Finished <Count n={finished.length} />
@@ -118,9 +127,32 @@ export function InboxPage() {
 						))}
 					</ul>
 				</TabsContent>
+				<TabsContent value="prs" className="flex flex-col gap-4 pt-2">
+					<p className="text-sm text-muted-foreground">
+						Pull requests that Honeypot opened for finished factory tasks.
+						Review and merge each one on GitHub. Merging closes the issue, and
+						the next sync moves the task to done.
+					</p>
+					{factories.data && pullRequests.length === 0 && (
+						<p className="text-sm text-muted-foreground">
+							No pull request from the factory waits for review.
+						</p>
+					)}
+					<ul
+						aria-label="Pull requests to approve"
+						className="flex flex-col gap-3"
+					>
+						{pullRequests.map((entry) => (
+							<li key={entry.task.id}>
+								<PullRequestCard entry={entry} />
+							</li>
+						))}
+					</ul>
+				</TabsContent>
 				<TabsContent value="finished" className="flex flex-col gap-4 pt-2">
 					<p className="text-sm text-muted-foreground">
-						The newest factory tasks that finished, each on its own branch.
+						The newest factory tasks that finished, each on its own branch, with
+						its pull request.
 					</p>
 					{factories.data && finished.length === 0 && (
 						<p className="text-sm text-muted-foreground">
@@ -205,9 +237,40 @@ function FinishedCard({ entry }: { entry: InboxFactoryTask }) {
 	return (
 		<article className="rounded-lg border border-l-2 border-l-success bg-card px-3 py-3">
 			<TaskHeading entry={entry} label="Finished" />
-			{entry.run && <BranchRef name={entry.run.branch} className="mt-1.5" />}
+			<div className="mt-1.5 flex flex-wrap items-center gap-2">
+				{entry.run && <BranchRef name={entry.run.branch} />}
+				{entry.state === "finished" && (
+					<PullRequestBadge pullRequest={entry.pullRequest} />
+				)}
+			</div>
 			<div className="mt-2">
 				<Button variant="outline" size="sm" asChild>
+					<Link to={`/factory/${entry.factory.id}/tasks/${entry.task.id}`}>
+						Open task
+					</Link>
+				</Button>
+			</div>
+		</article>
+	);
+}
+
+function PullRequestCard({ entry }: { entry: InboxFactoryTask }) {
+	if (entry.state !== "finished") return null;
+	return (
+		<article className="rounded-lg border border-l-2 border-l-info bg-card px-3 py-3">
+			<TaskHeading entry={entry} label="Review" />
+			<div className="mt-1.5 flex flex-wrap items-center gap-2">
+				<PullRequestBadge pullRequest={entry.pullRequest} />
+				<BranchRef name={entry.run.branch} />
+			</div>
+			<div className="mt-2">
+				<PullRequestStatus
+					runId={entry.run.id}
+					pullRequest={entry.pullRequest}
+				/>
+			</div>
+			<div className="mt-2">
+				<Button variant="ghost" size="sm" asChild>
 					<Link to={`/factory/${entry.factory.id}/tasks/${entry.task.id}`}>
 						Open task
 					</Link>

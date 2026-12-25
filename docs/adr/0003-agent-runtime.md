@@ -1,6 +1,6 @@
 # ADR 0003: Agents run through a runtime adapter, each in its own worktree
 
-- Status: accepted. [ADR 0007](0007-agent-permissions.md) replaces its tool rules and changes what a restart does to a run or chat that waits for its owner.
+- Status: accepted. [ADR 0007](0007-agent-permissions.md) replaces its tool rules and changes what a restart does to a run or chat that waits for its owner. [ADR 0010](0010-factory-pull-requests.md) replaces "Runs never push": Honeypot, not the agent, pushes a finished factory run's branch.
 - Date: 2026-11-18
 - Epic: [#4 Agent runtime: run one agent on one task](https://github.com/randalvance/honeypot/issues/4)
 
@@ -36,7 +36,7 @@ The runs module calls one interface, `RuntimeAdapter`, and owns everything aroun
 - The tests and the browser tests never start a Claude Code process. `claude.ts` runs only under `pnpm dev`, which needs `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, or a Claude Code login on the machine. The server reads the variables from the shell that starts it, and the optional dev container passes both in from the host. Set `HONEYPOT_CLAUDE_PATH` to point the SDK at a custom Claude Code binary.
 - `pnpm test` needs `git` on the `PATH`.
 - Worktrees, run branches, and bare clones stay on disk after a run ends. Cleanup is a later decision.
-- Runs never push. A later epic pushes the run's branch and opens a pull request.
+- Runs never push. A later epic pushes the run's branch and opens a pull request. [ADR 0010](0010-factory-pull-requests.md) did, for factory runs, with Honeypot doing the push after the run ends.
 - Each Claude run is one Claude Code process. Nothing caps how many run at once yet.
 - Outcome lists (box 3) extend `Session` and `RunFailure` without changing what exists. Streamed transcripts (`run.part` and `chat.part`), multi-turn chats, and cancel (`cancelled`) already use that extension path. A stored failure reason is never renamed or removed, because run rows keep parsing forever.
 

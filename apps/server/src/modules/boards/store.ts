@@ -5,11 +5,7 @@ import type { ServerEvent } from "../../events.ts";
 import { ApiError, notFound } from "../../http.ts";
 import type { AgentId } from "../agents/model.ts";
 import { agents } from "../agents/schema.ts";
-import type {
-	GitHub,
-	GitHubIssue,
-	IssueReadFailure,
-} from "../projects/github.ts";
+import type { GitHub, GitHubFailure, GitHubIssue } from "../projects/github.ts";
 import {
 	type ProjectId,
 	RepoKey,
@@ -93,7 +89,7 @@ type RepoOutcome =
 				{ readonly added: number; readonly updated: number }
 			>;
 	  }
-	| { readonly ok: false; readonly failure: IssueReadFailure };
+	| { readonly ok: false; readonly failure: GitHubFailure };
 
 type TaskRow = typeof tasks.$inferSelect;
 type AgentName = { readonly name: string } | null;
@@ -245,7 +241,7 @@ export function createBoards(deps: {
 			let added = 0;
 			let updated = 0;
 			// An expired sign-in or a spent rate limit fails every later repo too, so the rest are not asked.
-			let blocked: IssueReadFailure | undefined;
+			let blocked: GitHubFailure | undefined;
 			for (const repo of repos) {
 				const outcome: RepoOutcome = blocked
 					? { ok: false, failure: blocked }
