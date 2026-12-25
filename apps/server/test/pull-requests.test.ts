@@ -53,8 +53,12 @@ function openAgain(api: Api, runId: RunId) {
 }
 
 /** Turns the factory on, assigns issue 1, and lets its run finish. */
-async function finishTask(github: GitHubStub, dbPath?: string) {
-	const served = await serve(github, dbPath);
+async function finishTask(
+	github: GitHubStub,
+	dbPath?: string,
+	syncEveryMs?: number,
+) {
+	const served = await serve(github, dbPath, syncEveryMs);
 	const { api, gateDir, server } = served;
 	const setup = await factoryOn(api, server.url);
 	await setFactory(api, setup.factory.id, { on: true });
@@ -194,6 +198,31 @@ test(
 			[],
 		);
 		expect(inbox.finished.map((entry) => entry.task.id)).toEqual([taskId]);
+	},
+	timeout,
+);
+
+test(
+	"a pull request closed on GitHub reads closed and leaves the Inbox, and reads open again once it is reopened",
+	async () => {
+		const github = await gitHub([ready(1, "Fix the login")]);
+		const { api, factory, taskId } = await finishTask(github, undefined, 300);
+		await pullRequestOf(api, factory.id, taskId, "open");
+		const [pull] = github.pulls("acme/api");
+		if (!pull) throw new Error("no pull request");
+
+		pull.state = "closed";
+		await pullRequestOf(api, factory.id, taskId, "closed");
+		expect((await ok(api.factories.inbox.$get())).pullRequests).toEqual([]);
+
+		pull.state = "open";
+		await pullRequestOf(api, factory.id, taskId, "open");
+		expect(
+			(await ok(api.factories.inbox.$get())).pullRequests.map(
+				(entry) => entry.task.id,
+			),
+		).toEqual([taskId]);
+		expect(github.pulls("acme/api")).toHaveLength(1);
 	},
 	timeout,
 );

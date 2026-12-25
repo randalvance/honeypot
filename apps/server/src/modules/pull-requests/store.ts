@@ -29,7 +29,7 @@ export interface PullRequests {
 	open(runId: RunId): PullRequest;
 	/**
 	 * Opens the pull request of every finished factory run that has none, now and after each commit that can add
-	 * one, and reads the state of each open pull request after each issue sync and on a timer. The server calls it
+	 * one, and reads the state of each open or closed pull request after each issue sync and on a timer. The server calls it
 	 * once, after `runs.recover()`.
 	 */
 	start(): void;
@@ -50,7 +50,7 @@ export function createPullRequests(deps: {
 	readonly boards: Boards;
 	readonly github: GitHub;
 	readonly workspaceDir: string;
-	/** How often the state of every open pull request is read from GitHub. */
+	/** How often the state of every open or closed pull request is read from GitHub. */
 	readonly readEveryMs: number;
 }): PullRequests {
 	const { db, runs, boards, github } = deps;
@@ -231,16 +231,20 @@ export function createPullRequests(deps: {
 		});
 	};
 
-	/** Reads every open pull request from GitHub and stores a changed state. A merge or a close is the change it looks for. */
-	const readOpen = () => {
+	/** Reads every open or closed pull request from GitHub and stores a changed state. A closed one can be reopened, and only a merge is final. */
+	const readState = () => {
 		if (!started || closing !== undefined) return;
 		reading ??= (async () => {
-			const open = db.read
-				.select({ runId: pullRequests.runId, number: pullRequests.number })
+			const unmerged = db.read
+				.select({
+					runId: pullRequests.runId,
+					number: pullRequests.number,
+					state: pullRequests.state,
+				})
 				.from(pullRequests)
-				.where(eq(pullRequests.state, "open"))
+				.where(inArray(pullRequests.state, ["open", "closed"]))
 				.all();
-			for (const { runId, number } of open) {
+			for (const { runId, number, state: stored } of unmerged) {
 				if (number === null || controller.signal.aborted) continue;
 				const run = runs.get(runId);
 				if (run.task === undefined) continue;
@@ -255,7 +259,7 @@ export function createPullRequests(deps: {
 						break;
 					continue;
 				}
-				if (read.value === undefined || read.value.state === "open") continue;
+				if (read.value === undefined || read.value.state === stored) continue;
 				const { state, url } = read.value;
 				if (controller.signal.aborted) break;
 				db.commit((tx) => {
@@ -265,7 +269,7 @@ export function createPullRequests(deps: {
 						.where(
 							and(
 								eq(pullRequests.runId, runId),
-								eq(pullRequests.state, "open"),
+								eq(pullRequests.state, stored),
 							),
 						)
 						.run();
@@ -346,13 +350,13 @@ export function createPullRequests(deps: {
 			stopListening = db.onCommit((types) => {
 				for (const type of types) {
 					if (openAfter.has(type)) schedule();
-					if (type === "tasks.synced") readOpen();
+					if (type === "tasks.synced") readState();
 				}
 			});
-			timer = setInterval(readOpen, deps.readEveryMs);
+			timer = setInterval(readState, deps.readEveryMs);
 			timer.unref();
 			openDue();
-			readOpen();
+			readState();
 		},
 
 		close() {

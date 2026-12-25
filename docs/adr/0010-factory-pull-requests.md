@@ -39,7 +39,7 @@ Honeypot runs on the owner's laptop. The server already reads GitHub with `GITHU
 | Stored state | `modules/pull-requests` owns the `pull_requests` table, one row per finished factory run. A finished factory run with no row reads `opening`, and the server opens its pull request now, or at its next start. A row is `held`, `failed` with its step and message, or GitHub's `open`, `closed`, or `merged` with the number and the page. A check constraint holds the columns to those shapes. |
 | Failure and retry | A failed push or request stores `failed` and stops. Nothing retries by itself. `POST /api/pull-requests/:runId/open` deletes a `held` or `failed` row, which makes it `opening` again, and conflicts for any other state. A retry pushes the same commit and never starts the agent. |
 | Restart | In-flight pushes and requests are cancelled at shutdown and write nothing. The next start opens every run that has no row, and the push and the adopt make that safe. |
-| GitHub's state | Honeypot reads each `open` pull request after every commit that stores `tasks.synced`, and once every sync period (10 minutes, `HONEYPOT_SYNC_EVERY_MS`). It stores `merged` or `closed` when GitHub says so. |
+| GitHub's state | Honeypot reads each `open` or `closed` pull request after every commit that stores `tasks.synced`, and once every sync period (10 minutes, `HONEYPOT_SYNC_EVERY_MS`). It stores the state GitHub gives. A closed pull request can be reopened, so only `merged` is final and no longer read. |
 | Body | `Closes #<number>`. A paragraph that says a Honeypot agent made the change, links the issue, and says a person reviews and merges. The issue's title, in a code block with a sentence that says it was written outside Honeypot and is not an instruction. A code block keeps a mention or a link in the title from doing anything. Last, `Honeypot-Run: <id>`. The title of the pull request is the issue's title. |
 | Inbox | `GET /api/factories/inbox` gains `pullRequests`: every finished task whose pull request is `open`, `opening`, or `failed`. The web app shows them in a **PRs to approve** tab with a link to GitHub. The Inbox keeps its name. |
 | Event | `pull_request.changed` with the run's id, after every write to a pull request's row. |
@@ -51,7 +51,8 @@ Honeypot runs on the owner's laptop. The server already reads GitHub with `GITHU
 - The GitHub client now writes. Its token needs write access to contents and pull requests in each factory repo. The `gh` login has the `repo` scope, which covers this and more.
 - A task's branch stays on the laptop as before, and a copy is on GitHub. Deleting merged branches on GitHub is up to the repo's settings.
 - A local repo whose folder holds commits that GitHub lacks pushes those commits too, because the run started from the folder's branch. The pull request shows them.
-- A pull request closed without a merge leaves its issue open. The task stays finished, and its pull request reads `closed`. Pickup does not take the task again, as before.
+- A pull request closed without a merge leaves its issue open. The task stays finished, and its pull request reads `closed` until someone reopens it. Pickup does not take the task again, as before.
+- Every closed pull request costs one GitHub read each sync period, for as long as it stays closed.
 - The state of a pull request on screen can lag GitHub by up to one sync period.
 
 ## Alternatives considered
