@@ -96,6 +96,10 @@ export type {
 	RepoRef,
 } from "./modules/projects/model.ts";
 export type {
+	PullRequest,
+	PullRequestStep,
+} from "./modules/pull-requests/model.ts";
+export type {
 	NewRun,
 	Run,
 	RunFailure,

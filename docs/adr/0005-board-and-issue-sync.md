@@ -1,6 +1,6 @@
 # ADR 0005: Boards show tasks that an issue sync copies from GitHub, one way
 
-- Status: accepted. [ADR 0008](0008-factory-pickup.md) changes one part: a factory that is on starts a run for an assigned ticket in ready. [ADR 0009](0009-factory-queue-pause-and-timed-sync.md) changes another: a board whose factory is on syncs on a timer.
+- Status: accepted. [ADR 0008](0008-factory-pickup.md) changes one part: a factory that is on starts a run for an assigned ticket in ready. [ADR 0009](0009-factory-queue-pause-and-timed-sync.md) changes another: a board whose factory is on syncs on a timer. [ADR 0010](0010-factory-pull-requests.md) adds writes to the GitHub client: it pushes a finished factory run's branch and opens its pull request. The issue sync still only reads.
 - Date: 2026-12-19
 - Epic: [#8 Board: tasks and GitHub sync](https://github.com/randalvance/honeypot/issues/8)
 

@@ -157,6 +157,14 @@ const storedRows: { [Type in ServerEventType]: [unknown, ...unknown[]] } = {
 			at: "2026-12-25T09:30:01.000Z",
 		},
 	],
+	"pull_request.changed": [
+		{
+			type: "pull_request.changed",
+			runId: "4a7c9e1b-3d5f-4a26-b8e0-1c3f5a7d9b24",
+			seq: 22,
+			at: "2026-12-26T09:30:00.000Z",
+		},
+	],
 };
 
 test("every event row ever stored still parses with today's schema", () => {

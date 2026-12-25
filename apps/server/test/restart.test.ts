@@ -1073,3 +1073,183 @@ test("every factory row stored before queue order and Pause all existed is still
 		[11, "queued"],
 	]);
 });
+
+test("every row stored before pull requests existed is still there after the upgrade, and a task that finished before it waits for a person to ask for its pull request", async () => {
+	const github = await startGitHubStub({
+		"acme/api": { defaultBranch: "main" },
+	});
+	onTestFinished(() => github.close());
+	const dbPath = tempDbPath();
+	const ids = {
+		project: randomUUID(),
+		agent: randomUUID(),
+		board: randomUUID(),
+		factory: randomUUID(),
+		finishedTask: randomUUID(),
+		blockedTask: randomUUID(),
+		finishedRun: randomUUID(),
+		failedRun: randomUUID(),
+		handRun: randomUUID(),
+	};
+	const at = "2026-12-25T10:00:00.000Z";
+	const old = databaseAt(dbPath, "0013_factory_queue");
+	const insert = (sql: string, ...values: unknown[]) =>
+		old.prepare(sql).run(...values);
+	insert("insert into projects (id, name) values (?, 'Checkout')", ids.project);
+	insert(
+		"insert into project_repos (project_id, kind, key, default_branch) values (?, 'github', 'acme/api', 'main')",
+		ids.project,
+	);
+	insert(
+		"insert into agents (id, name, profile) values (?, 'Scout', ?)",
+		ids.agent,
+		JSON.stringify({ systemPrompt: "", skills: [], mcpServers: {} }),
+	);
+	insert(
+		"insert into boards (id, name, status_labels, last_synced_at, created_at) values (?, 'Launch', ?, ?, ?)",
+		ids.board,
+		JSON.stringify({
+			backlog: [],
+			ready: ["status: ready"],
+			in_progress: [],
+			in_review: [],
+			done: [],
+		}),
+		new Date().toISOString(),
+		at,
+	);
+	insert(
+		"insert into board_projects (board_id, project_id) values (?, ?)",
+		ids.board,
+		ids.project,
+	);
+	for (const [id, number] of [
+		[ids.finishedTask, 21],
+		[ids.blockedTask, 22],
+	] as const) {
+		insert(
+			`insert into tasks (id, project_id, repo_key, number, issue_url, issue_state, title, body, labels, assignees, agent_id, created_at, updated_at)
+			values (?, ?, 'acme/api', ?, ?, 'open', ?, '', ?, '[]', ?, ?, ?)`,
+			id,
+			ids.project,
+			number,
+			`https://github.com/acme/api/issues/${number}`,
+			`Task ${number}`,
+			JSON.stringify(["status: ready"]),
+			ids.agent,
+			at,
+			at,
+		);
+	}
+	insert(
+		'insert into factories (id, board_id, "on", run_limit, created_at) values (?, ?, 0, 1, ?)',
+		ids.factory,
+		ids.board,
+		at,
+	);
+	const runColumns =
+		"id, project_id, repo_kind, repo_key, repo_default_branch, agent_id, agent_name, brief, state, head, reason, message, started_at, ended_at, task_id, factory_id";
+	insert(
+		`insert into runs (${runColumns}) values (?, ?, 'github', 'acme/api', 'main', ?, 'Scout', 'Work on acme/api#21', 'succeeded', ?, null, null, ?, ?, ?, ?)`,
+		ids.finishedRun,
+		ids.project,
+		ids.agent,
+		"a".repeat(40),
+		at,
+		at,
+		ids.finishedTask,
+		ids.factory,
+	);
+	insert(
+		`insert into runs (${runColumns}) values (?, ?, 'github', 'acme/api', 'main', ?, 'Scout', 'Work on acme/api#22', 'failed', null, 'agent_failed', 'it broke', ?, ?, ?, ?)`,
+		ids.failedRun,
+		ids.project,
+		ids.agent,
+		at,
+		at,
+		ids.blockedTask,
+		ids.factory,
+	);
+	insert(
+		`insert into runs (${runColumns}) values (?, ?, 'github', 'acme/api', 'main', ?, 'Scout', 'By hand', 'succeeded', ?, null, null, ?, ?, null, null)`,
+		ids.handRun,
+		ids.project,
+		ids.agent,
+		"b".repeat(40),
+		at,
+		at,
+	);
+	insert(
+		"insert into run_parts (run_id, part, at) values (?, ?, ?)",
+		ids.finishedRun,
+		JSON.stringify({ kind: "text", text: "Done" }),
+		at,
+	);
+	const tables = [
+		"projects",
+		"project_repos",
+		"agents",
+		"boards",
+		"tasks",
+		"factories",
+		"runs",
+		"run_parts",
+	];
+	const dump = (db: BetterSqlite3.Database) =>
+		Object.fromEntries(
+			tables.map((table) => [
+				table,
+				db.prepare(`select * from ${table} order by rowid`).all(),
+			]),
+		);
+	const before = dump(old);
+	old.close();
+
+	const server = await startFresh(dbPath, {
+		github: github.config,
+		runtime: { kind: "stub" },
+	});
+	const upgraded = new BetterSqlite3(dbPath, { readonly: true });
+	onTestFinished(() => {
+		upgraded.close();
+	});
+	expect(dump(upgraded)).toEqual(before);
+	expect(
+		upgraded.prepare("select run_id, state, at from pull_requests").all(),
+		"only the finished factory run gets a row, and it waits",
+	).toEqual([{ run_id: ids.finishedRun, state: "held", at }]);
+	expect(upgraded.pragma("foreign_key_check"), "no dangling reference").toEqual(
+		[],
+	);
+
+	const api = hc<AppType>(server.url.href).api;
+	const detail = async () => {
+		const read = await api.factories[":factoryId"].$get({
+			param: { factoryId: ids.factory },
+		});
+		if (read.status !== 200) throw new Error("expected 200");
+		const { factory } = await read.json();
+		return factory.tasks.find((entry) => entry.task.id === ids.finishedTask);
+	};
+	expect(await detail()).toMatchObject({
+		state: "finished",
+		pullRequest: { state: "held" },
+	});
+	expect(
+		github.requests.filter((path) => path.includes("/pulls")),
+		"nothing goes to GitHub for work finished before the upgrade",
+	).toEqual([]);
+
+	const asked = await api["pull-requests"][":runId"].open.$post({
+		param: { runId: ids.finishedRun },
+	});
+	expect(asked.status).toBe(200);
+	await vi.waitFor(
+		async () => {
+			expect(await detail()).toMatchObject({
+				pullRequest: { state: "failed", step: "push" },
+			});
+		},
+		{ timeout: 10_000, interval: 20 },
+	);
+});

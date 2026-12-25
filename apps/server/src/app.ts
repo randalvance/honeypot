@@ -26,6 +26,8 @@ import { permissionsRoute } from "./modules/permissions/routes.ts";
 import type { PermissionsStore } from "./modules/permissions/store.ts";
 import { projectsRoute, repoSourcesRoute } from "./modules/projects/routes.ts";
 import type { Projects } from "./modules/projects/store.ts";
+import { pullRequestsRoute } from "./modules/pull-requests/routes.ts";
+import type { PullRequests } from "./modules/pull-requests/store.ts";
 import { runsRoute } from "./modules/runs/routes.ts";
 import type { Runs } from "./modules/runs/store.ts";
 
@@ -39,6 +41,7 @@ export function createApp(
 	boards: Boards,
 	permissions: PermissionsStore,
 	factories: Factories,
+	pullRequests: PullRequests,
 ) {
 	const app = new Hono().basePath("/api");
 	app.notFound((c) => c.json(notFound("route"), errorStatus.not_found));
@@ -61,7 +64,8 @@ export function createApp(
 		.route("/boards", boardsRoute(boards))
 		.route("/tasks", tasksRoute(boards))
 		.route("/permissions", permissionsRoute(permissions))
-		.route("/factories", factoriesRoute(factories));
+		.route("/factories", factoriesRoute(factories))
+		.route("/pull-requests", pullRequestsRoute(pullRequests));
 }
 
 type ErrorResponses = {
