@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { rm } from "node:fs/promises";
+import { setTimeout as delay } from "node:timers/promises";
 import type { ChatId, RunId } from "../apps/server/src/api.ts";
 import {
 	stubChatGateFile,
@@ -87,6 +88,12 @@ test("a run started by hand streams its live transcript, and cancels when held",
 		"Live",
 	);
 
+	// The transcript's first read answers before the run's first part exists and arrives after that part's event.
+	await page.route("**/api/runs/*/parts", async (route) => {
+		const response = await route.fetch();
+		await delay(500);
+		await route.fulfill({ response });
+	});
 	await page.getByLabel("Brief").fill("add a line to the README");
 	await page.getByRole("button", { name: "Start run" }).click();
 

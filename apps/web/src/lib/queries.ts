@@ -466,11 +466,7 @@ export function syncQueryCache(queryClient: QueryClient): () => void {
 						return [...current, { id, part: event.part, at: event.at }];
 					},
 				);
-				if (!appended) {
-					void queryClient.invalidateQueries({
-						queryKey: runKeys.parts(event.runId),
-					});
-				}
+				if (!appended) rereadAfter(queryClient, runKeys.parts(event.runId));
 				return;
 			}
 			if (event.type === "chat.part") {
@@ -494,11 +490,7 @@ export function syncQueryCache(queryClient: QueryClient): () => void {
 						};
 					},
 				);
-				if (!appended) {
-					void queryClient.invalidateQueries({
-						queryKey: chatKeys.detail(event.chatId),
-					});
-				}
+				if (!appended) rereadAfter(queryClient, chatKeys.detail(event.chatId));
 				return;
 			}
 			for (const queryKey of staleFor(event)) {
@@ -506,6 +498,17 @@ export function syncQueryCache(queryClient: QueryClient): () => void {
 			}
 		},
 	});
+}
+
+/**
+ * Reads the query again for a part that arrived before the query had data. A fetch in flight may have read before
+ * the part was stored, and while a query has no data, an invalidate or a refetch only joins that fetch, so the
+ * part would be lost. Cancelling it first makes the next read start after the part.
+ */
+function rereadAfter(queryClient: QueryClient, queryKey: QueryKey) {
+	void queryClient
+		.cancelQueries({ queryKey })
+		.then(() => queryClient.refetchQueries({ queryKey }));
 }
 
 function invalidateAllOnReconnect(queryClient: QueryClient) {
