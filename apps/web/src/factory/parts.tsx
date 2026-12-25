@@ -86,6 +86,7 @@ export const failureWords: Record<RunFailure, string> = {
 	agent_failed: "The agent failed",
 	interrupted: "Interrupted",
 	cancelled: "Stopped",
+	fix_rounds: "Out of fix rounds",
 };
 
 /** Puts a blocked task first in the queue. */
@@ -160,7 +161,11 @@ export function useSetPaused() {
 
 export function useSetFactory(factoryId: FactoryId) {
 	return useMutation({
-		mutationFn: (json: { on?: boolean; runLimit?: number }) =>
+		mutationFn: (json: {
+			on?: boolean;
+			runLimit?: number;
+			fixRounds?: number;
+		}) =>
 			unwrap(
 				client.api.factories[":factoryId"].$put({
 					param: { factoryId },

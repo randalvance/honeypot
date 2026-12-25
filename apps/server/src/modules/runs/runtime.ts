@@ -145,6 +145,13 @@ export interface Session {
 	readonly repo: RepoRef;
 	readonly brief: string;
 	readonly tools?: AgentToolSet;
+	/** The step visit this session works, for a run that follows a workflow: the step, the run's visit number from 0, which visit of the step this is from 1, and the outcomes it may report. */
+	readonly step?: {
+		readonly id: string;
+		readonly visit: number;
+		readonly round: number;
+		readonly outcomes: readonly string[];
+	};
 	readonly permissions: PermissionGate;
 	/** Set when the run carries on after a request. The brief is not sent again. */
 	readonly resume?: Resume;

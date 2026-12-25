@@ -45,7 +45,7 @@ export const LevelKey = z.union([
 ]);
 export type LevelKey = z.infer<typeof LevelKey>;
 
-/** The MCP server that carries Honeypot's own board tools. They only read. */
+/** The MCP server that carries Honeypot's own tools: the board tools, which only read, and report_outcome, which reports the step's outcome. */
 export const boardKind = "mcp:honeypot" satisfies ActionKind;
 
 /** Network access stays closed until ADR 0006 changes, so its level cannot be set. */

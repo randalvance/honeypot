@@ -11,6 +11,7 @@ import { InboxPage, PermissionHistoryPage } from "@/permissions/inbox-page";
 import { ProjectPage } from "@/projects/project-page";
 import { ProjectsPage } from "@/projects/projects-page";
 import { RunDetail, RunsIndex, RunsPage } from "@/runs/runs-page";
+import { WorkflowsPage } from "@/workflows/workflows-page";
 
 export const sections = [
 	{ path: "projects", label: "Projects" },
@@ -42,6 +43,7 @@ const sectionPages: Partial<Record<SectionPath, RouteObject[]>> = {
 			],
 		},
 	],
+	workflows: [{ index: true, element: <WorkflowsPage /> }],
 	boards: [
 		{ index: true, element: <BoardsPage /> },
 		{ path: ":boardId", element: <BoardPage /> },

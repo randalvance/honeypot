@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { AgentSummary } from "../agents/model.ts";
+import { AgentId, type AgentSummary } from "../agents/model.ts";
 import {
 	BoardId,
 	type BoardTask,
@@ -10,6 +10,13 @@ import {
 import type { ProjectId } from "../projects/model.ts";
 import type { PullRequest } from "../pull-requests/model.ts";
 import type { Run, RunFailure, RunId } from "../runs/model.ts";
+import {
+	type End,
+	FixRounds,
+	type Outcome,
+	StepId,
+	type Workflow,
+} from "../workflows/model.ts";
 
 export const FactoryId = z.uuid().brand<"FactoryId">();
 export type FactoryId = z.infer<typeof FactoryId>;
@@ -29,6 +36,12 @@ export interface Factory {
 	readonly on: boolean;
 	readonly runLimit: number;
 	readonly createdAt: string;
+	/** The workflow every run of the factory follows. */
+	readonly workflow: Workflow;
+	/** How many times a review may send a run's work back before the task is blocked. */
+	readonly fixRounds: number;
+	/** The agent the factory names for each step it staffs. A step it names none for uses the task's assignee. */
+	readonly stepAgents: Readonly<Partial<Record<StepId, AgentSummary>>>;
 }
 
 /**
@@ -97,7 +110,13 @@ export const NewFactory = z.strictObject({ boardId: BoardId });
 export type NewFactory = z.infer<typeof NewFactory>;
 
 export const FactoryChange = z
-	.strictObject({ on: z.boolean(), runLimit: FactoryRunLimit })
+	.strictObject({
+		on: z.boolean(),
+		runLimit: FactoryRunLimit,
+		fixRounds: FixRounds,
+		/** The agent for each named step the factory staffs. `null` goes back to the task's assignee. */
+		stepAgents: z.record(StepId, AgentId.nullable()),
+	})
 	.partial();
 export type FactoryChange = z.infer<typeof FactoryChange>;
 
@@ -139,6 +158,16 @@ export type LedgerEntry = { readonly at: string } & (
 			readonly runId: RunId;
 			readonly agent: AgentSummary;
 			readonly reason: RunFailure;
+	  }
+	/** A step's agent reported `outcome`, and the run went on to `to`. `agent` staffed the step. */
+	| {
+			readonly kind: "handoff";
+			readonly task: LedgerTask;
+			readonly runId: RunId;
+			readonly agent: AgentSummary;
+			readonly from: StepId;
+			readonly outcome: Outcome;
+			readonly to: StepId | End;
 	  }
 );
 

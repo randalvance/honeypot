@@ -23,6 +23,7 @@ import { createProjects } from "./modules/projects/store.ts";
 import { createPullRequests } from "./modules/pull-requests/store.ts";
 import type { RuntimeConfig } from "./modules/runs/runtime.ts";
 import { createRuns } from "./modules/runs/store.ts";
+import { createWorkflows } from "./modules/workflows/store.ts";
 
 export interface Config {
 	/** Port on 127.0.0.1. 0 asks the OS for a free one. */
@@ -52,6 +53,7 @@ export async function start(config: Config): Promise<RunningServer> {
 	mkdirSync(config.workspaceDir, { recursive: true });
 	const broadcast = createBroadcast();
 	const db = openDatabase(config.dbPath, broadcast);
+	const workflows = createWorkflows({ db });
 	const github = createGitHub(config.github);
 	const projects = createProjects({
 		db,
@@ -132,6 +134,7 @@ export async function start(config: Config): Promise<RunningServer> {
 			permissions,
 			factories,
 			pullRequests,
+			workflows,
 		).fetch,
 	);
 	const responses = new Set<ServerResponse>();

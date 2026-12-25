@@ -48,6 +48,27 @@ const storedRows: { [Type in ServerEventType]: [unknown, ...unknown[]] } = {
 			seq: 9,
 			at: "2026-12-16T10:00:02.000Z",
 		},
+		{
+			type: "run.part",
+			runId: "8e3f1a2b-7c4d-4e5f-9a6b-1c2d3e4f5a6b",
+			partId: 2,
+			part: { kind: "text", text: "Reviewed the change" },
+			visit: 1,
+			seq: 40,
+			at: "2026-12-25T10:00:02.000Z",
+		},
+	],
+	"run.handoff": [
+		{
+			type: "run.handoff",
+			runId: "8e3f1a2b-7c4d-4e5f-9a6b-1c2d3e4f5a6b",
+			visit: 1,
+			from: "review",
+			outcome: "changes_requested",
+			to: "implement",
+			seq: 41,
+			at: "2026-12-25T10:00:03.000Z",
+		},
 	],
 	"chat.changed": [
 		{

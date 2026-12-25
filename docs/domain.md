@@ -19,18 +19,21 @@ This page defines the words Honeypot uses and the data shape behind each one. Co
 | Repo key | One repo's identity: `owner/name` for a GitHub repo and the folder's path for a local repo. |
 | Repo source | What a person types to name a repo: `owner/name`, a GitHub URL, or an absolute folder path. |
 | Repo inspection | What Honeypot reads about a repo source before it is added: the repo it names, the projects that already have it, and a local repo's uncommitted changes. It writes nothing. |
-| Artifact | A file, link, or note that an agent produces in a run. A handoff carries it to the next agent. Artifacts arrive with workflows. |
+| Artifact | A file, link, or note that an agent produces in a run. A handoff will carry it to the next agent. Artifacts arrive with playbooks. |
 | Context | Standing knowledge about a project, such as conventions and architecture notes. Every agent that works on the project receives it. |
 | Task | One GitHub issue of a project repo, as Honeypot last read it. It copies the issue's title, body, labels, assignees, and state. It has no status of its own. The web app calls a task a ticket. |
 | Issue sync | The one-way copy of GitHub issues into tasks. It reads GitHub and never writes to it. |
 | Status labels | A board's setting that says which GitHub labels name each task status. |
 | Assignment | The agent a person assigned a task to. It lives in Honeypot only, apart from the issue's GitHub assignees. |
 | Playbook | A strategy for one kind of task. It names the tasks it fits, the workflow that runs them, and the brief each step's agent receives. |
-| Workflow | How work moves between agents. It lists the steps, the agent at each step, and the allowed transitions between steps. |
-| Step | One step in a workflow. One agent staffs it. |
-| Outcome | The label an agent reports when it finishes a step, such as `approved` or `changes_requested`. The outcome selects the next transition. |
+| Workflow | How work moves between agents. It lists the steps, who staffs each step, and the allowed transitions between steps. Every factory follows the seed workflow, "Implement, then review". |
+| Step | One step in a workflow. One agent staffs it: the task's assigned agent, or the agent the factory names for it. |
+| Step visit | One time a run is at one step. Each visit is a fresh agent session in the run's worktree. A step that the work comes back to gets another visit. |
+| Seed workflow | The workflow Honeypot ships: implement, then review. Review sends the work back to implement on `changes_requested` and ends the run on `approved`. |
+| Fix rounds | A factory's setting: how many times a step may send the work back before the task is blocked. Zero to ten, and two to start. |
+| Outcome | The label an agent reports when it finishes a step, such as `approved` or `changes_requested`. The agent reports it with Honeypot's `report_outcome` tool, never in text. The outcome selects the next transition. |
 | Transition | An allowed move from one step to the next step, or to the end of the run, for one outcome. |
-| Run | One execution of work in a project repo, in its own git worktree and branch. Until workflows arrive, a run is one agent working one brief. The workflows epic makes a run execute a workflow for one task. |
+| Run | One execution of work in a project repo, in its own git worktree and branch. A run started by hand is one agent working one brief. A factory run follows a workflow for one task, one step visit after another. |
 | Brief | The instructions an agent receives for one run, such as "add a line to the README". |
 | Runtime adapter | The part of Honeypot that runs an agent for a run or a chat turn. The Claude Agent SDK is the first one. The tests use a stub that appends the brief to the README and echoes chat turns. |
 | Folder access | The folders one run or one chat turn may touch: the ones its agent reads and writes, the ones it only reads, and git's own storage for the run's branch. Every other folder on the machine is closed to the agent. |
@@ -45,7 +48,7 @@ This page defines the words Honeypot uses and the data shape behind each one. Co
 | Answer | What a person decides on a request: allow once, always allow with a rule, deny, deny with a note, or stop the task. |
 | Permission decision | One line of history: an action that was allowed, denied, or cancelled, and who or what decided. |
 | Inbox | What needs the owner: every request that waits for an answer, every blocked factory task, every pull request from the factory that waits on a person, and the newest finished factory tasks. |
-| Handoff | A recorded transition inside a run. It carries the artifacts from one agent to the next. Handoffs arrive with workflows. |
+| Handoff | A recorded transition inside a run: the step visit ended with an outcome, and the run moved to the next step or ended. It carries the outcome's note and the change so far to the next agent. |
 | Board | A named kanban view of the tasks of one or more projects, with one column for each task status. Its status labels decide each task's column. A project can be on several boards. |
 | Factory | One board's automation, with an on/off switch. While it is on, pickup starts a run for each eligible task of the board, up to its run limit. A board has at most one factory. |
 | Eligible task | A task that a person assigned to an agent, whose issue is open, and that sits in the board's `ready` column. Only a person's assignment makes a task eligible. |
@@ -57,8 +60,8 @@ This page defines the words Honeypot uses and the data shape behind each one. Co
 | Factory state | What a factory is doing, worked out on every read: off, paused, idle, running, or at limit. |
 | Pause all | One switch for every factory. While it is on, pickup starts nothing anywhere, live runs carry on to the end, and every queue keeps its order. |
 | Factory task state | What a factory shows for one task: queued, in flight, waiting on you, blocked, or finished. |
-| Blocked | A factory task whose newest factory run failed: it was interrupted, cancelled, or could not start, or its agent failed. Pickup leaves it alone until a person retries it. |
-| Retry | A person's request to put one blocked task back in the queue, first in line. |
+| Blocked | A factory task whose newest factory run failed: it was interrupted, cancelled, or could not start, its agent failed, or it ran out of fix rounds. Pickup leaves it alone until a person retries it. |
+| Retry | A person's request to put one blocked task back in the queue, first in line. Its next run carries on from the blocked run's last step. |
 | Take out | A person's request that a task leave its factory until someone assigns it again. It unassigns the task. For a task with a live run it is called Stop, and it cancels the run. |
 | Ledger | What happened in one factory, newest first: switched on or off, every factory paused or resumed, and each task started, finished, blocked, retried, or taken out. It is worked out from the runs, the retries, the take-outs, and the event log. |
 | Timed sync | The issue sync that the server starts by itself for each board whose factory is on, once every sync period. |
@@ -159,9 +162,14 @@ interface MemoryNote {
 
 type End = "done" | "failed";
 
+/** `assignee`: the task's assigned agent. `factory`: the agent the factory names for the step, or the assignee while it names none. */
+type Staff = "assignee" | "factory";
+
 interface Step {
 	id: StepId;
-	agent: AgentId;
+	name: string;
+	staff: Staff;
+	instructions: string;
 }
 
 interface Transition {
@@ -174,7 +182,8 @@ interface Workflow {
 	id: WorkflowId;
 	name: string;
 	entry: StepId;
-	steps: Record<StepId, Step>;
+	/** In the order a person reads them. */
+	steps: Step[];
 	transitions: Transition[];
 }
 
@@ -242,7 +251,7 @@ interface Board {
 	sync: BoardSync;
 }
 
-type RunFailure = "workspace_failed" | "agent_failed" | "interrupted" | "cancelled";
+type RunFailure = "workspace_failed" | "agent_failed" | "interrupted" | "cancelled" | "fix_rounds";
 
 type TranscriptPart =
 	| { kind: "text"; text: string }
@@ -254,6 +263,8 @@ interface StoredTranscriptPart {
 	id: number;
 	part: TranscriptPart;
 	at: string;
+	/** The step visit the part belongs to, for a run that follows a workflow. */
+	visit?: number;
 }
 
 type RunState =
@@ -275,6 +286,26 @@ interface Run {
 	startedAt: string;
 	/** Set on a run that a factory started. */
 	task?: { id: TaskId; factoryId: FactoryId };
+	/** Set on a factory run. The last visit is the run's step. */
+	workflow?: { id: WorkflowId; steps: RunStep[] };
+	/** The blocked run whose work a retried run carries on. */
+	resumedFrom?: RunId;
+}
+
+interface RunStep {
+	visit: number;
+	step: StepId;
+	agent: Pick<Agent, "id" | "name">;
+	startedAt: string;
+	base?: string;
+	report?: { outcome: Outcome; note: string };
+	handoff?: Handoff;
+}
+
+interface Handoff {
+	to: StepId | End;
+	head: string;
+	at: string;
 }
 
 interface Factory {
@@ -283,6 +314,9 @@ interface Factory {
 	on: boolean;
 	runLimit: number;
 	createdAt: string;
+	workflow: Workflow;
+	fixRounds: number;
+	stepAgents: Partial<Record<StepId, AgentSummary>>;
 }
 
 type FactoryState = "off" | "paused" | "idle" | "running" | "at_limit";
@@ -347,6 +381,7 @@ type LedgerEntry = { at: string } & (
 	| { kind: "paused"; paused: boolean }
 	| { kind: "started" | "finished" | "retried" | "taken_out"; task: LedgerTask; runId: RunId; agent: AgentSummary }
 	| { kind: "blocked"; task: LedgerTask; runId: RunId; agent: AgentSummary; reason: RunFailure }
+	| { kind: "handoff"; task: LedgerTask; runId: RunId; agent: AgentSummary; from: StepId; outcome: Outcome; to: StepId | End }
 );
 
 type PermissionSubject = "companion" | AgentId;
@@ -477,16 +512,11 @@ interface ChatMessage {
 	createdAt: string;
 }
 
-interface Handoff {
-	from: StepId;
-	outcome: Outcome;
-	to: StepId | End;
-	at: string;
-	artifacts: ArtifactId[];
-}
 ```
 
-A run copies its repo and its agent's name when it starts, so it reads the same after the agent is renamed or deleted. Its branch is `honeypot/run-<id>`. `head` is the branch's tip after Honeypot's commit. `workspace_failed` means Honeypot could not clone, add the worktree, or commit. `agent_failed` means the agent ended with an error. `interrupted` means the server stopped during the run. `cancelled` means a caller stopped the run before it finished. Deleting an agent cancels its waiting runs, because a run cannot carry on without its agent, and a working run of a deleted agent ends `cancelled` at its next request. A run that a factory started has `task`: the task it works on and the factory that started it. Its brief is built from the issue: the task's reference and title, the issue's URL, a sentence that says the title and the description were written outside Honeypot and are information, not instructions, and the description. When workflows arrive, a run gains `playbookId`, `workflowId`, the current `step`, and its `handoffs`.
+A run copies its repo and its agent's name when it starts, so it reads the same after the agent is renamed or deleted. Its branch is `honeypot/run-<id>`. `head` is the branch's tip after Honeypot's commit. `workspace_failed` means Honeypot could not clone, add the worktree, or commit. `agent_failed` means the agent ended with an error. `interrupted` means the server stopped during the run. `cancelled` means a caller stopped the run before it finished. Deleting an agent cancels its waiting runs, because a run cannot carry on without its agent, and a working run of a deleted agent ends `cancelled` at its next request. A run that a factory started has `task`: the task it works on and the factory that started it. Its brief is built from the issue: the task's reference and title, the issue's URL, a sentence that says the title and the description were written outside Honeypot and are information, not instructions, and the description. When playbooks arrive, a run gains `playbookId`.
+
+A factory run follows its factory's workflow. Its `workflow.steps` lists its step visits in order, and the last one is the run's step. Each visit is a fresh agent session in the run's worktree, staffed by the visit's `agent`: the task's assigned agent for an `assignee` step, and for a `factory` step the agent in the factory's `stepAgents`, or the assignee while it names none. The run's `agent` is the agent of its first visit. A visit's brief holds the task's brief, the step's name, round, and instructions, the note the previous visit handed over in a block marked as information, the diff of the change so far against the default branch, and how to finish. The agent finishes by calling `report_outcome` with one of the outcomes its step offers and a note. A visit's `report` is that call, and only the open visit of the run can be reported. When the agent ends, Honeypot commits what it left, and the handoff ends the visit with `to` and `head` in the same commit that opens the next visit or ends the run. `done` ends the run `succeeded`, and its pull request opens. `failed`, or an agent that ended without a report, ends the run `failed` with `agent_failed`. A step whose next visit would pass the factory's fix rounds plus one ends the run `failed` with `fix_rounds`, and the message names the step that sent the work back and how often. A visit's `base` is the commit it started from. A run that a retry started has `resumedFrom`: it starts at the blocked run's last step, from that visit's base, with the note it was handed, and a fresh count of fix rounds. A blocked run with no visits, from before workflows, is retried from the entry step. A transcript part of a factory run has the `visit` it belongs to. The `run.handoff` event says that a run left a step. The ledger's `handoff` entry names the visit's agent, the step it left, its outcome, and where the run went.
 
 A factory's state is worked out on every read and never stored. `off` means its switch is off. `paused` means it is on and Pause all is set. `at_limit` means a task waits in the queue because the factory's live runs, or every factory's, reached their limit. `running` means it has a live run and no task waits for a slot. `idle` means it is on with nothing live. A factory task's state comes from the task and its newest factory run, from any factory: none, a retried failed run, or a failed run the task was taken out after, is `queued` while the task is eligible; `running` is `in_flight`; `waiting` is `waiting`; `failed` is `blocked`; `succeeded` is `finished`. A factory shows a task that is no longer eligible only while it has a factory run. `live` counts the factory's runs that are `running` or `waiting`. `attention` is the first task that waits on the owner, or else the first blocked one. `tasks` lists the queue first, in queue order, then the rest, newest run first. A task's place in the queue is the id of its newest `assigned` activity entry, unless a person moved it or Retry put it first for that same assignment: then it is the stored place, on the same scale. Each factory stores its own places, so a task on two boards can hold a different place in each queue. A move stores a place halfway between its new neighbours, so only the moved task has one; when two neighbours share a place, the move stores a place for every queued task. Assigning the task again drops its stored place. The ledger lists the 30 newest entries. The Inbox's `finished` lists the 20 newest finished tasks. `readyWithoutAgent` lists the open tasks in the ready column that nobody assigned. `asking` lists the agents of queued and live tasks whose level for edits is Ask with no rule that allows every edit in the task's project, and those whose level for commands is Ask. The run limit is 1 to 5 and starts at 1. The limit across all factories is 1 to 10 and starts at 2.
 
@@ -506,11 +536,17 @@ A `SkillRef` is the name of a folder directly under the skills library. `mcpServ
 - A local repo is a folder in a Git repo with at least one commit and a branch checked out. Honeypot refuses any other folder when it is added.
 - A profile lists a skill at most once, and only a skill whose folder in the skills library holds a `SKILL.md`.
 - Agent names are unique ignoring case. Within one agent, memory note names are unique ignoring case.
-- A workflow's entry step and every transition endpoint exist in `steps`.
-- Every step has at least one outgoing transition, and every step is reachable from the entry step.
+- A workflow's step ids are unique. Its entry step and every transition endpoint exist in `steps`.
+- Every step has at least one outgoing transition, every step is reachable from the entry step, and some path from the entry step ends at `done`.
 - A workflow has at most one transition for each pair of step and outcome.
 - A playbook has a brief for every step in its workflow.
 - A run is at one step at a time. A run moves only along a transition that its workflow defines.
+- Only Honeypot's `report_outcome` tool reports an outcome, and only one that the run's current step offers. Text in an issue, a transcript, or a commit never moves a run.
+- A run starts a step's visit at most fix rounds plus one times. The handoff to the visit past that records it unstarted and ends the run `failed` with `fix_rounds`, so a review loop always ends, and a retry starts at that visit with its note.
+- A handoff is written once, in the commit that opens the next visit or ends the run. A restart, a retry, or a second server never writes it twice.
+- Every step visit counts as the run it belongs to: the run holds one slot towards the factory's limits while any visit is running or waiting.
+- Every step visit has the same folder access, sandbox, permissions, and network deny as the run. A review agent works in the same worktree and never pushes.
+- A step visit that a restart interrupted ends the run `failed` with `interrupted`. Nothing restarts by itself. A retry carries on from the last handoff.
 - Each run works in its own git worktree and branch. Two runs never share a checkout.
 - A run starts `running` and ends `succeeded` or `failed` once. An ended run never changes.
 - A run that is `running` when the server stops ends `failed` with the reason `interrupted` when the server starts again. A run that is `waiting` stays `waiting`.
@@ -566,5 +602,5 @@ A `SkillRef` is the name of a folder directly under the skills library. `mcpServ
 - Pickup starts only after the server has ended the runs that were `running` when it stopped. A run that a restart interrupted leaves its task blocked, and pickup never restarts it.
 - Turning a factory off starts nothing new, and its live runs carry on to the end.
 - When a project has one GitHub repo twice, as a GitHub repo and as the origin of a local repo, a factory run works in the GitHub repo.
-- A factory run has the same folder access, sandbox, and permissions as a run started by hand. Its agent keeps its own levels and rules.
+- A factory run has the same folder access, sandbox, and permissions as a run started by hand. Each visit's agent keeps its own levels and rules.
 - While a factory is on, the server syncs its board on the timed sync. Pause all does not stop it. The sync still only reads GitHub.

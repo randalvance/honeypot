@@ -17,6 +17,7 @@ import { expect, onTestFinished, test, vi } from "vitest";
 import type { AppType } from "../src/app.ts";
 import type { StoredEvent } from "../src/events.ts";
 import { connectEvents, type StreamStatus } from "../src/events-wire.ts";
+import { seedWorkflow } from "../src/modules/workflows/model.ts";
 import { git, initRepo } from "./git.ts";
 import { startGitHubStub } from "./github-stub.ts";
 import { headSeq, readEvents, startFresh, tempDbPath } from "./support.ts";
@@ -84,6 +85,27 @@ test("a client connected across a restart receives what was written while it was
 	expect(received, "exactly the second startFresh's row").toEqual([log[1]]);
 	expect(statuses).toEqual(["connecting", "live", "reconnecting", "live"]);
 });
+
+/** The columns that the workflows migration adds to old tables, with the value it gives every old row. */
+const workflowColumns: Record<string, Record<string, unknown>> = {
+	runs: { workflow_id: null, resumed_from: null },
+	run_parts: { visit: null },
+	factories: { fix_rounds: 2 },
+};
+
+/** The rows without the workflows migration's columns, once each holds the value an old row gets. */
+function withoutWorkflowColumns(table: string, rows: unknown[]): unknown[] {
+	const added = workflowColumns[table] ?? {};
+	return rows.map((row) => {
+		const rest = { ...(row as Record<string, unknown>) };
+		for (const [column, value] of Object.entries(added)) {
+			if (!(column in rest)) continue;
+			expect(rest[column], `${table}.${column} of an old row`).toEqual(value);
+			delete rest[column];
+		}
+		return rest;
+	});
+}
 
 /** Opens a database at `dbPath` with the migrations up to and including `lastTag` applied, as a server of that version left it. */
 function databaseAt(dbPath: string, lastTag: string): BetterSqlite3.Database {
@@ -340,7 +362,10 @@ test("every row stored before boards existed is still there after the upgrade, a
 		Object.fromEntries(
 			tables.map((table) => [
 				table,
-				db.prepare(`select * from ${table} order by rowid`).all(),
+				withoutWorkflowColumns(
+					table,
+					db.prepare(`select * from ${table} order by rowid`).all(),
+				),
 			]),
 		);
 	const before = dump(old);
@@ -469,7 +494,10 @@ test("a board saved on a local project before origins were read keeps its rows a
 	const tables = ["projects", "project_repos", "boards", "board_projects"];
 	const dump = (db: BetterSqlite3.Database) =>
 		tables.map((table) =>
-			db.prepare(`select * from ${table} order by rowid`).all(),
+			withoutWorkflowColumns(
+				table,
+				db.prepare(`select * from ${table} order by rowid`).all(),
+			),
 		);
 	const before = dump(old);
 	old.close();
@@ -581,7 +609,10 @@ test("every row stored before permissions existed is still there after the upgra
 		Object.fromEntries(
 			tables.map((table) => [
 				table,
-				db.prepare(`select * from ${table} order by rowid`).all(),
+				withoutWorkflowColumns(
+					table,
+					db.prepare(`select * from ${table} order by rowid`).all(),
+				),
 			]),
 		);
 	const before = dump(old);
@@ -835,7 +866,10 @@ test("every row in every table stored before factories existed is still there af
 		Object.fromEntries(
 			tables.map((table) => [
 				table,
-				db.prepare(`select * from ${table} order by rowid`).all(),
+				withoutWorkflowColumns(
+					table,
+					db.prepare(`select * from ${table} order by rowid`).all(),
+				),
 			]),
 		);
 	const before = dump(old);
@@ -1027,7 +1061,10 @@ test("every factory row stored before queue order and Pause all existed is still
 		Object.fromEntries(
 			tables.map((table) => [
 				table,
-				db.prepare(`select * from ${table} order by rowid`).all(),
+				withoutWorkflowColumns(
+					table,
+					db.prepare(`select * from ${table} order by rowid`).all(),
+				),
 			]),
 		);
 	const before = dump(old);
@@ -1199,7 +1236,10 @@ test("every row stored before pull requests existed is still there after the upg
 		Object.fromEntries(
 			tables.map((table) => [
 				table,
-				db.prepare(`select * from ${table} order by rowid`).all(),
+				withoutWorkflowColumns(
+					table,
+					db.prepare(`select * from ${table} order by rowid`).all(),
+				),
 			]),
 		);
 	const before = dump(old);
@@ -1253,3 +1293,223 @@ test("every row stored before pull requests existed is still there after the upg
 		{ timeout: 10_000, interval: 20 },
 	);
 });
+
+test("every row stored before workflows existed is still there after the upgrade, an old run reads as one agent's work, and Retry of an old blocked task starts the workflow from its entry step", async () => {
+	const github = await startGitHubStub({
+		"acme/api": { defaultBranch: "main" },
+	});
+	onTestFinished(() => github.close());
+	const dbPath = tempDbPath();
+	const ids = {
+		project: randomUUID(),
+		agent: randomUUID(),
+		board: randomUUID(),
+		factory: randomUUID(),
+		finishedTask: randomUUID(),
+		blockedTask: randomUUID(),
+		finishedRun: randomUUID(),
+		failedRun: randomUUID(),
+		handRun: randomUUID(),
+	};
+	const at = "2026-12-01T10:00:00.000Z";
+	const old = databaseAt(dbPath, "0014_pull_requests");
+	const insert = (sql: string, ...values: unknown[]) =>
+		old.prepare(sql).run(...values);
+	insert("insert into projects (id, name) values (?, 'Checkout')", ids.project);
+	insert(
+		"insert into project_repos (project_id, kind, key, default_branch) values (?, 'github', 'acme/api', 'main')",
+		ids.project,
+	);
+	insert(
+		"insert into agents (id, name, profile) values (?, 'Scout', ?)",
+		ids.agent,
+		JSON.stringify({ systemPrompt: "", skills: [], mcpServers: {} }),
+	);
+	insert(
+		"insert into permission_levels (subject, key, level) values (?, 'edit', 'allow')",
+		ids.agent,
+	);
+	insert(
+		"insert into boards (id, name, status_labels, last_synced_at, created_at) values (?, 'Launch', ?, ?, ?)",
+		ids.board,
+		JSON.stringify({
+			backlog: [],
+			ready: ["status: ready"],
+			in_progress: [],
+			in_review: [],
+			done: [],
+		}),
+		new Date().toISOString(),
+		at,
+	);
+	insert(
+		"insert into board_projects (board_id, project_id) values (?, ?)",
+		ids.board,
+		ids.project,
+	);
+	for (const [id, number] of [
+		[ids.finishedTask, 21],
+		[ids.blockedTask, 22],
+	] as const) {
+		insert(
+			`insert into tasks (id, project_id, repo_key, number, issue_url, issue_state, title, body, labels, assignees, agent_id, created_at, updated_at)
+			values (?, ?, 'acme/api', ?, ?, 'open', ?, '', ?, '[]', ?, ?, ?)`,
+			id,
+			ids.project,
+			number,
+			`https://github.com/acme/api/issues/${number}`,
+			`Task ${number}`,
+			JSON.stringify(["status: ready"]),
+			ids.agent,
+			at,
+			at,
+		);
+		insert(
+			"insert into task_events (task_id, at, kind, data) values (?, ?, 'assigned', ?)",
+			id,
+			at,
+			JSON.stringify({
+				agent: { id: ids.agent, name: "Scout" },
+				by: { kind: "person" },
+			}),
+		);
+	}
+	insert(
+		'insert into factories (id, board_id, "on", run_limit, created_at) values (?, ?, 1, 1, ?)',
+		ids.factory,
+		ids.board,
+		at,
+	);
+	const runColumns =
+		"id, project_id, repo_kind, repo_key, repo_default_branch, agent_id, agent_name, brief, state, head, reason, message, started_at, ended_at, task_id, factory_id";
+	insert(
+		`insert into runs (${runColumns}) values (?, ?, 'github', 'acme/api', 'main', ?, 'Scout', 'Work on acme/api#21', 'succeeded', ?, null, null, ?, ?, ?, ?)`,
+		ids.finishedRun,
+		ids.project,
+		ids.agent,
+		"a".repeat(40),
+		at,
+		at,
+		ids.finishedTask,
+		ids.factory,
+	);
+	insert(
+		`insert into runs (${runColumns}) values (?, ?, 'github', 'acme/api', 'main', ?, 'Scout', 'Work on acme/api#22', 'failed', null, 'interrupted', 'the server stopped during the run', ?, ?, ?, ?)`,
+		ids.failedRun,
+		ids.project,
+		ids.agent,
+		at,
+		at,
+		ids.blockedTask,
+		ids.factory,
+	);
+	insert(
+		`insert into runs (${runColumns}) values (?, ?, 'github', 'acme/api', 'main', ?, 'Scout', 'By hand', 'succeeded', ?, null, null, ?, ?, null, null)`,
+		ids.handRun,
+		ids.project,
+		ids.agent,
+		"b".repeat(40),
+		at,
+		at,
+	);
+	insert(
+		"insert into run_parts (run_id, part, at) values (?, ?, ?)",
+		ids.finishedRun,
+		JSON.stringify({ kind: "text", text: "Done" }),
+		at,
+	);
+	insert(
+		"insert into pull_requests (run_id, state, at) values (?, 'held', ?)",
+		ids.finishedRun,
+		at,
+	);
+	const tables = [
+		"projects",
+		"project_repos",
+		"agents",
+		"boards",
+		"tasks",
+		"task_events",
+		"factories",
+		"runs",
+		"run_parts",
+		"pull_requests",
+	];
+	const dump = (db: BetterSqlite3.Database) =>
+		Object.fromEntries(
+			tables.map((table) => [
+				table,
+				withoutWorkflowColumns(
+					table,
+					db.prepare(`select * from ${table} order by rowid`).all(),
+				),
+			]),
+		);
+	const before = dump(old);
+	expect(
+		tables.filter((table) => before[table]?.length === 0),
+		"every table holds a row before the upgrade",
+	).toEqual([]);
+	old.close();
+
+	const server = await startFresh(dbPath, {
+		github: github.config,
+		runtime: { kind: "stub" },
+	});
+	const upgraded = new BetterSqlite3(dbPath, { readonly: true });
+	onTestFinished(() => {
+		upgraded.close();
+	});
+	const after = dump(upgraded);
+	expect({ ...after, runs: after.runs?.slice(0, 3) }).toEqual(before);
+	expect(upgraded.prepare("select count(*) as n from run_steps").get()).toEqual(
+		{ n: 0 },
+	);
+	expect(upgraded.prepare("select id from workflows").all()).toEqual([
+		{ id: seedWorkflow.id },
+	]);
+	expect(upgraded.pragma("foreign_key_check"), "no dangling reference").toEqual(
+		[],
+	);
+
+	const api = hc<AppType>(server.url.href).api;
+	const detail = async () => {
+		const read = await api.factories[":factoryId"].$get({
+			param: { factoryId: ids.factory },
+		});
+		if (read.status !== 200) throw new Error("expected 200");
+		return (await read.json()).factory;
+	};
+	const factory = await detail();
+	expect(factory).toMatchObject({ fixRounds: 2, stepAgents: {} });
+	const finished = factory.tasks.find(
+		(entry) => entry.task.id === ids.finishedTask,
+	);
+	expect(finished).toMatchObject({ state: "finished" });
+	expect(finished?.run?.workflow, "an old run follows no workflow").toBe(
+		undefined,
+	);
+
+	const retried = await api.factories[":factoryId"].tasks[
+		":taskId"
+	].retry.$post({
+		param: { factoryId: ids.factory, taskId: ids.blockedTask },
+	});
+	expect(retried.status).toBe(200);
+	await vi.waitFor(
+		async () => {
+			const entry = (await detail()).tasks.find(
+				(candidate) => candidate.task.id === ids.blockedTask,
+			);
+			expect(entry?.state).toBe("finished");
+			expect(entry?.run?.resumedFrom).toBe(undefined);
+			expect(
+				entry?.run?.workflow?.steps.map(
+					(visit) => `${visit.step} ${visit.handoff?.to}`,
+				),
+				"the old run had no handoff to carry on from, so the workflow starts at its entry step",
+			).toEqual(["implement review", "review done"]);
+		},
+		{ timeout: 10_000, interval: 20 },
+	);
+}, 30_000);

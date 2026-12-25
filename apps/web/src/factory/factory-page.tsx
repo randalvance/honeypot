@@ -64,6 +64,7 @@ import {
 } from "@/factory/parts";
 import { PullRequestBadge, PullRequestStatus } from "@/factory/pull-request";
 import { FactorySettingsSheet } from "@/factory/settings-sheet";
+import { StepTrack, stepName, taskTrack } from "@/factory/step-track";
 import { ApiRequestError } from "@/lib/api";
 import { agentQueries, factoryQueries, projectQueries } from "@/lib/queries";
 import { FormError } from "@/projects/form-error";
@@ -324,7 +325,7 @@ function FactoryView({
 											{entries.map((entry, index) => (
 												<TaskRow
 													key={entry.task.id}
-													factoryId={factory.id}
+													factory={factory}
 													entry={entry}
 													position={
 														section.state === "queued" ? index : undefined
@@ -399,23 +400,24 @@ function FactoryView({
 }
 
 function TaskRow({
-	factoryId,
+	factory,
 	entry,
 	position,
 	queueLength,
 	selected,
 	onOpen,
 }: {
-	factoryId: FactoryId;
+	factory: FactoryDetail;
 	entry: FactoryTask;
 	position?: number;
 	queueLength: number;
 	selected: boolean;
 	onOpen: () => void;
 }) {
-	const move = useMove(factoryId);
+	const move = useMove(factory.id);
 	const { task, run } = entry;
-	const agent = run?.agent ?? task.agent;
+	const track = taskTrack(factory.workflow, entry, factory.fixRounds);
+	const agent = track?.agent ?? run?.agent ?? task.agent;
 	const badge =
 		entry.state === "in_flight" && run ? (
 			<TaskStateBadge state="in_flight">
@@ -448,6 +450,12 @@ function TaskRow({
 					<span className="ml-auto">{badge}</span>
 				</span>
 				<span className="text-sm">{task.title}</span>
+				{track && (
+					<span className="flex min-w-0 items-center gap-2 text-xs">
+						<StepTrack track={track} className="shrink-0" />
+						<span className="truncate">{track.label}</span>
+					</span>
+				)}
 				<span className="flex items-center gap-2 text-xs text-muted-foreground">
 					{agent && <AgentAvatar name={agent.name} size="sm" />}
 					{agent?.name}
@@ -570,7 +578,8 @@ function TaskPane({
 	onGone: () => void;
 }) {
 	const { task, run } = entry;
-	const agent = run?.agent ?? task.agent;
+	const track = taskTrack(factory.workflow, entry, factory.fixRounds);
+	const agent = track?.agent ?? run?.agent ?? task.agent;
 	const takeOut = useTakeOut(factory.id, onGone);
 	return (
 		<div className="flex min-h-0 flex-1 flex-col">
@@ -585,9 +594,15 @@ function TaskPane({
 				<TaskStateBadge state={entry.state} />
 				<span className="ml-auto text-xs text-muted-foreground">
 					{run
-						? `${run.agent.name} · started ${duration(run.startedAt)} ago`
+						? `${agent?.name ?? run.agent.name} · started ${duration(run.startedAt)} ago`
 						: `${agent?.name ?? "No agent"} · no run yet`}
 				</span>
+				{track && (
+					<span className="flex w-full items-center gap-2 text-xs">
+						<StepTrack track={track} />
+						<span>{track.label}</span>
+					</span>
+				)}
 			</header>
 			<Conversation className="min-h-0 flex-1">
 				<ConversationContent className="mx-auto w-full max-w-2xl gap-4 px-4 py-4">
@@ -609,14 +624,20 @@ function TaskPane({
 							className="rounded-lg bg-muted/50 px-3 py-2.5"
 						>
 							<p className="mb-1 text-xs font-medium text-muted-foreground">
-								Brief, built from the issue
+								{run.workflow
+									? "The task's brief, built from the issue. Each step's agent gets it with its step's instructions and the handoff before it."
+									: "Brief, built from the issue"}
 							</p>
 							<p className="text-sm whitespace-pre-wrap">{run.brief}</p>
 						</section>
 					)}
 					{run && entry.state !== "queued" && (
 						<section aria-label="Transcript" className="flex flex-col gap-4">
-							<RunTranscript run={run} onStop={() => takeOut.mutate(entry)} />
+							<RunTranscript
+								run={run}
+								workflow={factory.workflow}
+								onStop={() => takeOut.mutate(entry)}
+							/>
 						</section>
 					)}
 					<TaskEnd factory={factory} entry={entry} takeOut={takeOut} />
@@ -637,6 +658,9 @@ function TaskEnd({
 	takeOut: ReturnType<typeof useTakeOut>;
 }) {
 	const retry = useRetry(factory.id);
+	const visit = entry.run?.workflow?.steps.at(-1);
+	const working = visit?.agent ?? entry.run?.agent;
+	const at = visit ? ` on ${stepName(factory.workflow, visit.step)}` : "";
 	const runLink = entry.run && (
 		<Button variant="outline" size="sm" asChild>
 			<Link to={`/runs/${entry.run.id}`}>
@@ -695,7 +719,7 @@ function TaskEnd({
 		case "in_flight":
 			return (
 				<div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-					<Spinner className="size-4" /> {entry.run.agent.name} is working
+					<Spinner className="size-4" /> {working?.name} is working{at}
 					<span className="ml-auto flex gap-2">
 						{stop}
 						{runLink}
@@ -709,7 +733,7 @@ function TaskEnd({
 						<ShieldQuestionIcon className="mt-0.5 size-4 shrink-0 text-warning" />
 						<div className="min-w-0 flex-1">
 							<h3 className="text-sm font-medium">
-								{entry.run.agent.name} is waiting on you
+								{working?.name} is waiting on you{at}
 							</h3>
 							<p className="text-xs text-muted-foreground">
 								It asked before an action, and holds this factory's slot until
@@ -743,8 +767,9 @@ function TaskEnd({
 						</Button>
 					</div>
 					<p className="mt-2 text-xs text-muted-foreground">
-						Retry puts the task first in the queue. Pickup starts a new run on a
-						new branch when a slot frees. Nothing retries by itself.
+						{visit
+							? `Retry puts the task first in the queue. When a slot frees, pickup starts a new run at ${stepName(factory.workflow, visit.step)}, from the commit that step started from, with fresh fix rounds. Nothing retries by itself.`
+							: "Retry puts the task first in the queue. Pickup starts a new run on a new branch when a slot frees. Nothing retries by itself."}
 					</p>
 					<div className="mt-2 flex flex-wrap gap-2">
 						{runLink}
@@ -768,7 +793,11 @@ function TaskEnd({
 					<div className="flex items-start gap-2">
 						<CircleCheckIcon className="mt-0.5 size-4 shrink-0 text-success" />
 						<div className="min-w-0 flex-1 space-y-1.5">
-							<h3 className="text-sm font-medium">Finished</h3>
+							<h3 className="text-sm font-medium">
+								{visit?.report?.outcome === "approved"
+									? `Finished · ${visit.agent.name} approved it`
+									: "Finished"}
+							</h3>
 							<div className="flex flex-wrap items-center gap-2">
 								<BranchRef name={entry.run.branch} />
 								<PullRequestBadge pullRequest={entry.pullRequest} />

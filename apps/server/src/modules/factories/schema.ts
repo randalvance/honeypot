@@ -8,10 +8,13 @@ import {
 	text,
 	uniqueIndex,
 } from "drizzle-orm/sqlite-core";
+import type { AgentId } from "../agents/model.ts";
+import { agents } from "../agents/schema.ts";
 import type { BoardId, TaskId } from "../boards/model.ts";
 import { boards, tasks } from "../boards/schema.ts";
 import type { RunId } from "../runs/model.ts";
 import { runs } from "../runs/schema.ts";
+import type { StepId } from "../workflows/model.ts";
 import type { FactoryId } from "./model.ts";
 
 /** Deleting the board deletes its factory. The runs it started keep its id. */
@@ -26,8 +29,27 @@ export const factories = sqliteTable(
 		on: integer("on", { mode: "boolean" }).notNull(),
 		runLimit: integer("run_limit").notNull(),
 		createdAt: text("created_at").notNull(),
+		/** How many times a review may send a run's work back before the task is blocked. */
+		fixRounds: integer("fix_rounds").notNull().default(2),
 	},
 	(t) => [uniqueIndex("factories_board").on(t.boardId)],
+);
+
+/** The agent a factory names for a step that the factory staffs. A step with no row uses the task's assignee. Deleting the agent deletes its rows. */
+export const factoryStepAgents = sqliteTable(
+	"factory_step_agents",
+	{
+		factoryId: text("factory_id")
+			.$type<FactoryId>()
+			.notNull()
+			.references(() => factories.id, { onDelete: "cascade" }),
+		stepId: text("step_id").$type<StepId>().notNull(),
+		agentId: text("agent_id")
+			.$type<AgentId>()
+			.notNull()
+			.references(() => agents.id, { onDelete: "cascade" }),
+	},
+	(t) => [primaryKey({ columns: [t.factoryId, t.stepId] })],
 );
 
 /** One row at most. Without it the limit across every factory is the default. */

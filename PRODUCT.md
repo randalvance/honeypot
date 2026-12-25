@@ -34,7 +34,7 @@ Two doors, both a person's decision. A person commands through the companion, or
 - Task statuses: backlog, ready, in_progress, in_review, done. Run states: running at a step, waiting on the owner, succeeded, failed with a reason.
 - Local and single-user: no accounts, no sharing, no tenancy. The UI never implies multi-user features.
 - Dark only: no light theme is planned.
-- Undecided: a maximum number of step visits per run appears in the prototypes (12) but is not in the domain model yet.
+- A factory's fix rounds (two to start) bound how many times a step can send the work back. Past them the task is blocked, so a review loop always ends.
 
 ## Brand Commitments
 

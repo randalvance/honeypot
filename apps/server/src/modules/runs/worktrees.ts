@@ -26,6 +26,8 @@ export interface Worktree {
 	 * state consistent with the branch.
 	 */
 	commitAll(message: string): Promise<string>;
+	/** The run branch's committed change: the diff from where it left the default branch to its tip. */
+	diff(): Promise<string>;
 }
 
 export interface Worktrees {
@@ -34,12 +36,14 @@ export interface Worktrees {
 	 * Fetches the repo's default branch into Honeypot's bare clone, then adds the run's worktree on a new branch cut from it.
 	 * A GitHub repo fetches from GitHub and a local repo from its folder, so a run starts from the last commit and
 	 * never sees uncommitted changes. Opens on one repo run one at a time, and a failed open does not block the next.
+	 * With `base`, a commit already in the clone, the branch starts there instead, to carry on a blocked run's work.
 	 */
 	open(
 		runId: RunId,
 		repo: RepoRef,
 		agent: AgentSummary,
 		signal: AbortSignal,
+		base?: string,
 	): Promise<Worktree>;
 	/** The worktree that `open` made for the run, for a run that carries on after it waited. It fetches nothing. */
 	reopen(runId: RunId, repo: RepoRef, agent: AgentSummary): Worktree;
@@ -155,6 +159,20 @@ export function createWorktrees(deps: {
 				}
 				return git(path, ["rev-parse", "HEAD"], { env: sealed });
 			},
+			async diff() {
+				const start = await git(
+					path,
+					["merge-base", "HEAD", `refs/remotes/origin/${repo.defaultBranch}`],
+					{ env: sealed },
+				);
+				return git(
+					path,
+					["diff", "--no-color", "--no-ext-diff", start, "HEAD"],
+					{
+						env: sealed,
+					},
+				);
+			},
 		};
 	};
 
@@ -163,7 +181,7 @@ export function createWorktrees(deps: {
 
 		reopen: handle,
 
-		async open(runId, repo, agent, signal) {
+		async open(runId, repo, agent, signal, start) {
 			const { path, branch, bare, url, scratch, branchLogs } = place(
 				runId,
 				repo,
@@ -206,7 +224,7 @@ export function createWorktrees(deps: {
 							"-b",
 							branch,
 							path,
-							base,
+							start ?? base,
 						],
 						{ signal },
 					);

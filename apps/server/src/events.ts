@@ -9,6 +9,7 @@ import {
 } from "./modules/permissions/model.ts";
 import { ProjectId } from "./modules/projects/model.ts";
 import { RunId, TranscriptPart } from "./modules/runs/model.ts";
+import { End, Outcome, StepId } from "./modules/workflows/model.ts";
 
 /** A position in the event log. It only grows and is never reused, so a client can hold it across restarts. */
 export const Seq = z.number().int().nonnegative().brand<"Seq">();
@@ -25,6 +26,17 @@ export const ServerEvent = z.discriminatedUnion("type", [
 		runId: RunId,
 		partId: z.number().int().positive().optional(),
 		part: TranscriptPart,
+		/** The step visit the part belongs to, for a run that follows a workflow. */
+		visit: z.number().int().nonnegative().optional(),
+	}),
+	/** A step visit of the run ended with its agent's outcome, and the run moved to `to`: the next step, or an end. */
+	z.object({
+		type: z.literal("run.handoff"),
+		runId: RunId,
+		visit: z.number().int().nonnegative(),
+		from: StepId,
+		outcome: Outcome,
+		to: z.union([End, StepId]),
 	}),
 	z.object({ type: z.literal("chat.changed"), chatId: ChatId }),
 	z.object({
