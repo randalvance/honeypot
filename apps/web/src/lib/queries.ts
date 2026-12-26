@@ -107,6 +107,8 @@ export const factoryKeys = {
 	detail: (id: FactoryId) => ["factories", "detail", id] as const,
 	ledger: (id: FactoryId) => ["factories", "ledger", id] as const,
 	inbox: ["factories", "inbox"] as const,
+	reports: (id: FactoryId, taskId: TaskId) =>
+		["factories", "reports", id, taskId] as const,
 };
 
 export const questionKeys = {
@@ -331,6 +333,20 @@ export const factoryQueries = {
 						}),
 					)
 				).ledger,
+			retry: retryUnlessNotFound,
+		}),
+	/** A finish report for each of the task's factory runs that ended, newest first. */
+	reports: (id: FactoryId, taskId: TaskId) =>
+		queryOptions({
+			queryKey: factoryKeys.reports(id, taskId),
+			queryFn: async () =>
+				(
+					await unwrap(
+						client.api.factories[":factoryId"].tasks[":taskId"].reports.$get({
+							param: { factoryId: id, taskId },
+						}),
+					)
+				).reports,
 			retry: retryUnlessNotFound,
 		}),
 	/** Blocked and finished factory tasks, for the Inbox. */

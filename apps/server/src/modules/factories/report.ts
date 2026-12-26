@@ -58,6 +58,8 @@ export interface FinishReport {
 	readonly attempt: number;
 	readonly task: LedgerTask & { readonly url: string };
 	readonly factory: { readonly id: FactoryId; readonly name: string };
+	/** The run's first agent: the task's assignee, who staffs the entry step. */
+	readonly agent: AgentSummary;
 	readonly branch: string;
 	readonly startedAt: string;
 	readonly endedAt: string;
@@ -158,6 +160,7 @@ export function finishReport(input: {
 		attempt: input.attempt,
 		task: input.task,
 		factory: input.factory,
+		agent: run.agent,
 		branch: run.branch,
 		startedAt: run.startedAt,
 		endedAt: state.at,

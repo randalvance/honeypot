@@ -50,6 +50,7 @@ import { BoardFrame } from "@/boards/boards-page";
 import { ticketRef, useNow } from "@/boards/parts";
 import { useAssign } from "@/boards/task-sheet";
 import { FactoryOverview } from "@/factory/factory-overview";
+import { FinishReportButton } from "@/factory/finish-report";
 import {
 	AskingNotes,
 	duration,
@@ -668,6 +669,9 @@ function TaskEnd({
 			</Link>
 		</Button>
 	);
+	const report = (
+		<FinishReportButton factoryId={factory.id} taskId={entry.task.id} />
+	);
 	const stop = (
 		<Button
 			variant="ghost"
@@ -697,9 +701,15 @@ function TaskEnd({
 								: "Pickup starts it when a slot frees."}
 					</p>
 					{entry.run && (
-						<p className="mt-1 text-xs text-muted-foreground">
+						<div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
 							You retried it after its run was blocked.
-						</p>
+							<FinishReportButton
+								factoryId={factory.id}
+								taskId={entry.task.id}
+								label="Blocked run's report"
+								variant="ghost"
+							/>
+						</div>
 					)}
 					<Button
 						variant="outline"
@@ -772,6 +782,7 @@ function TaskEnd({
 							: "Retry puts the task first in the queue. Pickup starts a new run on a new branch when a slot frees. Nothing retries by itself."}
 					</p>
 					<div className="mt-2 flex flex-wrap gap-2">
+						{report}
 						{runLink}
 						<Button
 							variant="ghost"
@@ -813,7 +824,10 @@ function TaskEnd({
 							/>
 						</div>
 					</div>
-					<div className="mt-2">{runLink}</div>
+					<div className="mt-2 flex flex-wrap gap-2">
+						{report}
+						{runLink}
+					</div>
 				</section>
 			);
 		}

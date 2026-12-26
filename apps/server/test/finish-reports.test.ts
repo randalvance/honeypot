@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import type { TaskId } from "../src/modules/boards/model.ts";
 import type { FactoryId } from "../src/modules/factories/model.ts";
+import type { FinishReport } from "../src/modules/factories/report.ts";
 import type { RunId } from "../src/modules/runs/model.ts";
 import {
 	type Api,
@@ -36,15 +37,8 @@ async function ended(api: Api, runId: RunId) {
 }
 
 /** Each step of the report as `Step round outcome agent`. */
-function steps(report: { steps: readonly unknown[] }): string[] {
-	return (
-		report.steps as {
-			step: { name: string };
-			round: number;
-			outcome?: string;
-			agent: { name: string };
-		}[]
-	).map((step) =>
+function steps(report: FinishReport): string[] {
+	return report.steps.map((step) =>
 		[step.step.name, step.round, step.outcome ?? "-", step.agent.name].join(
 			" ",
 		),
@@ -89,6 +83,7 @@ test(
 		const report = await until(async () => {
 			const [report, ...more] = await reports(api, factory.id, tasks(1));
 			expect(more).toEqual([]);
+			if (!report) throw new Error("no report yet");
 			expect(report?.outcome).toMatchObject({
 				kind: "finished",
 				pullRequest: { state: "open" },
