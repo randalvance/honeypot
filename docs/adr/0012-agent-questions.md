@@ -1,6 +1,6 @@
 # ADR 0012: An agent can ask the owner a question, and waits for the answer the way it waits for a permission
 
-- Status: accepted
+- Status: accepted. The [addendum](#addendum-honeypots-tools-come-from-a-server-claude-code-connects-at-boot) replaces the Delivery row, the restart rows, and the consequence on how the answer arrives.
 - Date: 2026-12-26
 - Issues: [#35 Decide whether a run can stop and wait for a person](https://github.com/randalvance/honeypot/issues/35)
 
@@ -63,3 +63,41 @@ A run or chat that waits on a question keeps waiting as ADR 0007 says, and `unse
 - **Return the answer as a denial.** The hook can deny with the answer as the reason, which needs no tool code. The agent would read an error, and the transcript would show a refused call, so the answer comes back as the tool's own result instead.
 - **Claude Code's own `AskUserQuestion`.** It asks whoever runs Claude Code. Honeypot runs it headless, so nobody would see it, and its answer would not survive a restart.
 - **A timeout.** The owner ruled it out.
+
+## Addendum: Honeypot's tools come from a server Claude Code connects at boot
+
+- Date: 2026-12-26
+
+### Cause
+
+A live check found factory tasks blocked with `agent_failed` after a resume. After the owner allowed a call, the review agent said that `report_outcome` no longer existed, and ended without a report.
+
+Claude Code 2.1.322 connects an in-process SDK MCP server only when it starts on its queue of prompts. A resume that answers a permission makes the deferred call again before that. The turn that call ends goes to the model with a `deferred_tools_delta` that retracts every `mcp__honeypot__*` tool with the cause `not_configured`, and a note that the `honeypot` server disconnected. The agent believes the note. A script with a real agent reproduced the loss on every permission resume it tried.
+
+Most question resumes escaped. The drop variable ended the first turn on the dropped call, and the answer prompt ran as a queued turn, after the server connected. An agent that kept working after a resume could also get the tools back, because a later turn re-announces them once the server connects. So the loss showed where the agent's next call after the resume was `report_outcome`, as at the end of a review.
+
+### Decision
+
+| Concern | Choice |
+| --- | --- |
+| Where the tools run | `runs/tool-server.ts` serves a session's tools as an MCP server over HTTP on `127.0.0.1`, on a free port, with a random bearer token. It runs in the Honeypot server process, so the tools still reach the database directly. The Claude adapter starts it for each run session and chat turn that has tools and closes it when the session ends. Claude Code gets it as an `http` server named `honeypot` with `alwaysLoad`, which it connects before the first turn, a resumed call included. |
+| Who can reach it | Only Claude Code. The sandbox closes the network to the agent's commands, loopback included, and the token keeps out other processes on the machine. |
+| Delivery | A question resume is a plain resume, like a permission resume. Claude Code makes the deferred `ask_owner` call again. The permission check finds the answered question by the call's id and allows the call, and the tool returns the owner's answer or the cancel words as the call's result. The tool marks the question delivered when it returns. There is no answer prompt, and Honeypot never sets `CLAUDE_CODE_DROP_UNAVAILABLE_DEFERRED_TOOL`. It still removes that variable from the environment it passes on, so a resume always makes its call again. |
+| Restart | A question answered before a stop and not yet delivered resumes the same way after the restart. Its call is still deferred in the session, because the tool marks delivery only when it returns the answer. A stop after the tool returned the answer cuts the agent off mid-turn, so the run fails as `interrupted`, like any stop while a run works. Marking delivery later, at the end of the turn, would make that resume hang: the session would have no deferred call left to make again, and no prompt. |
+
+The answer is still built only from the stored row, which only the API writes, so issue text and agent prose cannot fake an answer. `report_outcome` is still the only way to report an outcome. The folder limits, the sandbox, the permission levels, and the network deny are unchanged.
+
+### Consequences
+
+- Every kind of resume keeps Honeypot's tools: a permission answer, a question answer, a question cancel, and each of these after a restart.
+- The transcript shows the answer as the `ask_owner` call's result. The "isn't available, so this deferred call was dropped" error and the answer prompt are gone.
+- Each session with tools opens one loopback port while it runs.
+- `pnpm probe:agent-access` now runs a third session that stops on two commands and a question, resumes after each with no prompt, and checks that each call ran and `report_outcome` worked. On the in-process server it fails its `report-after-resume` check.
+- The stub runtime models Claude Code as Honeypot now runs it: a resume with no prompt makes the waiting call again, a Honeypot tool's call included. The stub cannot model how the tools are served, so the probe is the check for that.
+
+### Alternatives considered
+
+- **A stdio MCP server.** Claude Code also connects it at boot, and a test with one kept the tools on every permission resume. It would run in a child process, and its tools would need a way back to the server's database. The HTTP server runs inside the server.
+- **Retry the step's last turn when a resumed visit ends without a report.** It would add a turn the agent did not ask for and change what the owner sees, and it hides the cause.
+- **Keep the answer prompt and the drop variable.** With the tools connected at boot, Claude Code no longer drops the `ask_owner` call, so the agent would get the answer twice.
+

@@ -47,7 +47,7 @@ This page defines the words Honeypot uses and the data shape behind each one. Co
 | Permission request | One tool call that stopped to ask its owner. It waits until it is answered or withdrawn, however long that takes. |
 | Answer | What a person decides on a request: allow once, always allow with a rule, deny, deny with a note, or stop the task. |
 | Permission decision | One line of history: an action that was allowed, denied, or cancelled, and who or what decided. |
-| Question | Something an agent asks the owner through Honeypot's `ask_owner` tool: one question, with optional options of which it may recommend one, and whether the owner may write an answer. The agent's chat or run waits until the owner answers or cancels it, however long that takes, and the answer comes back to the agent in the prompt that carries its session on. |
+| Question | Something an agent asks the owner through Honeypot's `ask_owner` tool: one question, with optional options of which it may recommend one, and whether the owner may write an answer. The agent's chat or run waits until the owner answers or cancels it, however long that takes, and the answer comes back to the agent as the result of its `ask_owner` call, which the session makes again when it carries on. |
 | Inbox | What needs the owner: every question and request that waits for an answer, every blocked factory task, every pull request from the factory that waits on a person, and the newest finished factory tasks. |
 | Handoff | A recorded transition inside a run: the step visit ended with an outcome, and the run moved to the next step or ended. It carries the outcome's note and the change so far to the next agent. |
 | Board | A named kanban view of the tasks of one or more projects, with one column for each task status. Its status labels decide each task's column. A project can be on several boards. |
@@ -528,7 +528,7 @@ interface QuestionOption {
 	recommended?: boolean;
 }
 
-/** `delivered`: the agent has the answer or the cancellation, in the prompt that carries it on. */
+/** `delivered`: the agent has the answer or the cancellation, as its `ask_owner` call's result. */
 type QuestionState =
 	| { kind: "waiting" }
 	| { kind: "answered"; answer: { option?: string; text?: string }; at: string; delivered: boolean }
@@ -660,7 +660,7 @@ A `SkillRef` is the name of a folder directly under the skills library. `mcpServ
 - An agent asks a question only through the `ask_owner` tool, in a run or in a chat. It skips the levels and rules: it always waits for the owner, and nothing answers it but the owner, through the API. A subagent cannot ask.
 - A question waits until the owner answers or cancels it, or its chat or run stops, which withdraws it. It never times out, and a restart leaves it waiting.
 - The first answer or cancel wins. A later one, or one for a question that no longer waits, fails with a conflict error. An option must be one of the question's, and written text needs a question that allows it.
-- An answer reaches the agent once, in a fixed Honeypot prompt that names the question and carries the session on in place of the `ask_owner` call's result. The prompt holds only the owner's answer, or words that say no answer is coming after a cancel.
+- An answer reaches the agent once, as the result of its `ask_owner` call, which the session makes again when it carries on. The result holds only the owner's answer, or words that say no answer is coming after a cancel.
 - A chat or run waits on one request or question at a time. A run that waits on a question is `waiting`, and a factory shows its task as waiting on you.
 - Deleting an agent drops its levels and rules. Its requests and decisions stay.
 - Honeypot reads a local repo's origin when the repo is added and at the start of every issue sync of a board that links its project. The read asks Git for the folder's remotes. It runs no hook, contacts no remote, and writes nothing to the folder.

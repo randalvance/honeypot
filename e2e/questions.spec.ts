@@ -1,6 +1,5 @@
 import { existsSync } from "node:fs";
-import { readFile, rm } from "node:fs/promises";
-import { join } from "node:path";
+import { rm } from "node:fs/promises";
 import type { APIRequestContext } from "@playwright/test";
 import type { ChatId } from "../apps/server/src/api.ts";
 import { stubChatGateFile } from "../apps/server/src/modules/runs/stub.ts";
@@ -89,21 +88,23 @@ test("the Inbox lists a question nobody is watching, shows the agent's words as 
 			return (await response.json()).chat.status;
 		})
 		.toBe("idle");
-	const told = await readFile(
-		join(
-			honeypot.workspaceDir,
-			"chats",
-			`chat-${chatId}`,
-			"scratch",
-			"stub-prompts.log",
+	const chat = await (await request.get(`/api/chats/${chatId}`)).json();
+	const results: string[] = chat.messages.flatMap(
+		(message: { parts: { kind: string; output?: string }[] }) =>
+			message.parts.flatMap((part) =>
+				part.kind === "tool_result" ? [part.output ?? ""] : [],
+			),
+	);
+	expect(results).toContain(
+		"The owner answered your question.\nThey chose: ui_ prefix\nThey wrote: Past tense, please.",
+	);
+	expect(
+		results.some((output) =>
+			output.startsWith("The owner cancelled this question"),
 		),
-		"utf8",
-	);
-	expect(told).toContain(
-		"They chose: ui_ prefix\nThey wrote: Past tense, please.",
-	);
-	expect(told).toContain("The owner cancelled this question");
-	expect(told, "the agent's words are not sent back").not.toContain(
-		"<b>now</b>",
-	);
+	).toBe(true);
+	expect(
+		results.join("\n"),
+		"the agent's words are not sent back",
+	).not.toContain("<b>now</b>");
 });

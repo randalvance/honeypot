@@ -68,8 +68,7 @@ interface Stage {
  * `bash <command>`, `edit <path> <text>`, `read <path>`, `fetch <url>`, `mcp <server> <tool> <json>`, `tool <name> <json>` for a Honeypot tool,
  * and `subagent bash <command>` for a call from a subagent. `bash hold <name>` is a command that runs until `<gateDir>/<id>-<name>.held` is deleted. `bash drift <command>` is a command the session makes with another input when it makes it again after a restart.
  * A session that the check stops ends `waiting` and resumes from its scratch folder. While `<gateDir>/<id>.resume.held` exists, a resume waits before its first call.
- * A resume with a prompt appends it to `stub-prompts.log` in the scratch folder. It makes the waiting call again under a new id, or drops it when the resume says to.
- * Like Claude Code, a resume with no prompt fails when the waiting call is a Honeypot tool's.
+ * A resume with no prompt makes the waiting call again under its id, a Honeypot tool's call included. A resume with a prompt appends it to `stub-prompts.log` in the scratch folder and makes the waiting call again under a new id.
  * A brief `fail: <message>` ends the session failed after its calls.
  * In a run that follows a workflow, a line `@<step> <call>` is a call of that step's visits only, and `@<step>#<n> <call>` of its nth visit only.
  * A session that offers report_outcome and whose script does not call it reports the first outcome its step offers, as its last call.
@@ -218,39 +217,16 @@ export function createStubRuntime(config: {
 
 	/**
 	 * Makes the script's calls from the cursor on. `remake` is how a real agent carries on after a restart:
-	 * it makes the waiting call again under a new id. A resume with `dropDeferredCall` skips the waiting call.
+	 * it makes the waiting call again under a new id.
 	 */
 	const play = async (
 		stage: Stage,
 		plan: Step[],
 		start: Cursor,
-		resume: Pick<Resume, "prompt" | "dropDeferredCall"> | undefined,
+		resume: Pick<Resume, "prompt"> | undefined,
 	): Promise<WaitingCall | undefined> => {
 		let cursor = start;
 		let remake = resume?.prompt !== undefined;
-		const waiting = plan[cursor.next];
-		if (
-			resume !== undefined &&
-			waiting !== undefined &&
-			cursor.waitingCallId !== undefined
-		) {
-			if (resume.dropDeferredCall === true) {
-				cursor = {
-					script: cursor.script,
-					next: cursor.next + 1,
-					calls: cursor.calls,
-				};
-				await save(stage, cursor);
-				remake = false;
-			} else if (
-				!remake &&
-				waiting.tool.startsWith(agentToolName({ name: "" }))
-			) {
-				throw new Error(
-					`${waiting.tool} isn't available, so its deferred call didn't run.`,
-				);
-			}
-		}
 		for (let index = cursor.next; index < plan.length; index++) {
 			const planned = plan[index] as Step;
 			const step = remake ? (planned.remade ?? planned) : planned;

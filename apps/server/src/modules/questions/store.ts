@@ -23,7 +23,6 @@ import {
 import {
 	type AnswerQuestion,
 	AskInput,
-	answerPrompt,
 	askInput,
 	askToolName,
 	type Question,
@@ -36,12 +35,8 @@ import { questions } from "./schema.ts";
 /** What a chat or run that the server found on start still owes its newest question. */
 export type UnsettledQuestion =
 	| { readonly kind: "waiting" }
-	/** Answered or cancelled, and the agent has not been told. `prompt` tells it. */
-	| {
-			readonly kind: "answered";
-			readonly prompt: string;
-			readonly dropsCall: true;
-	  };
+	/** Answered or cancelled, and the agent has not been told. A resume makes the waiting call again, and the call returns the answer. */
+	| { readonly kind: "answered" };
 
 export interface QuestionsStore {
 	/** Newest first. `waiting` lists only the questions nobody answered yet, oldest first. */
@@ -309,12 +304,7 @@ export function createQuestions(deps: {
 			const [row] = ownerRows(db.read, owner);
 			if (row === undefined) return undefined;
 			if (row.state.kind === "waiting") return { kind: "waiting" };
-			if (undelivered(row))
-				return {
-					kind: "answered",
-					prompt: answerPrompt(row.id, row.state),
-					dropsCall: true,
-				};
+			if (undelivered(row)) return { kind: "answered" };
 			return undefined;
 		},
 
