@@ -9,7 +9,8 @@ import { chatKeys, questionKeys, runKeys } from "@/lib/queries";
 import { ago } from "@/permissions/words";
 import { FormError } from "@/projects/form-error";
 
-function outcomeOf(question: Question): string {
+/** What became of a question, in the owner's words. */
+export function questionOutcome(question: Question): string {
 	const { state } = question;
 	switch (state.kind) {
 		case "waiting":
@@ -152,7 +153,7 @@ export function QuestionCard({
 			</header>
 			{!open ? (
 				<p role="status" className="border-t px-4 py-3 text-sm">
-					{outcomeOf(question)}
+					{questionOutcome(question)}
 				</p>
 			) : (
 				<form

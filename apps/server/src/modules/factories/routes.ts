@@ -79,6 +79,14 @@ export function factoriesRoute(factories: Factories) {
 				return c.json({ factory: factories.takeOut(factoryId, taskId) }, 200);
 			},
 		)
+		.get(
+			"/:factoryId/tasks/:taskId/reports",
+			validate("param", TaskParam),
+			(c) => {
+				const { factoryId, taskId } = c.req.valid("param");
+				return c.json({ reports: factories.reports(factoryId, taskId) }, 200);
+			},
+		)
 		.get("/:factoryId/ledger", validate("param", FactoryParam), (c) =>
 			c.json({ ledger: factories.ledger(c.req.valid("param").factoryId) }, 200),
 		);

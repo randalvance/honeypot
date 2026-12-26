@@ -69,6 +69,7 @@ This page defines the words Honeypot uses and the data shape behind each one. Co
 | Sync period | How long the timed sync waits after a board's last sync, failed or not. Ten minutes. |
 | A run's task | The task a factory run works on, with the factory that started it. A run started by hand has none. |
 | Pull request | The GitHub pull request that Honeypot opens from a finished factory run's branch, after the run ends. Its body closes the task's issue. A person reviews and merges it on GitHub. Honeypot never merges. |
+| Finish report | What one factory run did, worked out from the stored run whenever it is read: how long it took and each step visit's time and agent, the fix rounds it used, the questions its agents asked with the owner's answers, its permission requests and their answers, its branch and pull request, and whether it finished or was blocked and why. Its look back quotes the notes the step agents wrote, labelled as theirs. Every factory run that ended has one, so a retried task has one per attempt. |
 | Pull request state | What became of a finished factory run's branch: opening, held, failed, or GitHub's own open, closed, or merged. |
 
 ## Data shape
@@ -386,6 +387,49 @@ type LedgerEntry = { at: string } & (
 	| { kind: "handoff"; task: LedgerTask; runId: RunId; agent: AgentSummary; from: StepId; outcome: Outcome; to: StepId | End }
 );
 
+interface ReportStep {
+	visit: number;
+	step: { id: StepId; name: string };
+	/** 1 for the step's first visit in the run. */
+	round: number;
+	agent: AgentSummary;
+	startedAt: string;
+	endedAt: string;
+	outcome?: Outcome;
+}
+
+/** A step agent's note from report_outcome: its own words, never a fact. */
+interface AgentNote {
+	visit: number;
+	stepId: StepId;
+	step: string;
+	agent: AgentSummary;
+	outcome: Outcome;
+	note: string;
+}
+
+type ReportOutcome =
+	| { kind: "finished"; head: string; pullRequest: PullRequest }
+	| { kind: "blocked"; reason: RunFailure; message?: string };
+
+interface FinishReport {
+	runId: RunId;
+	attempt: number;
+	task: LedgerTask & { url: string };
+	factory: { id: FactoryId; name: string };
+	agent: AgentSummary;
+	branch: string;
+	startedAt: string;
+	endedAt: string;
+	outcome: ReportOutcome;
+	steps: ReportStep[];
+	fixRounds: number;
+	questions: Question[];
+	requests: PermissionRequest[];
+	resumedFrom?: RunId;
+	lookBack: { summary?: AgentNote; verdicts: AgentNote[] };
+}
+
 type PermissionSubject = "companion" | AgentId;
 type Level = "allow" | "ask" | "deny";
 type ActionKind =
@@ -555,6 +599,8 @@ A run copies its repo and its agent's name when it starts, so it reads the same 
 A factory run follows its factory's workflow. Its `workflow.steps` lists its step visits in order, and the last one is the run's step. Each visit is a fresh agent session in the run's worktree, staffed by the visit's `agent`: the task's assigned agent for an `assignee` step, and for a `factory` step the agent in the factory's `stepAgents`, or the assignee while it names none. The run's `agent` is the agent of its first visit. A visit's brief holds the task's brief, the step's name, round, and instructions, the note the previous visit handed over in a block marked as information, the diff of the change so far against the default branch, and how to finish. The agent finishes by calling `report_outcome` with one of the outcomes its step offers and a note. A visit's `report` is that call, and only the open visit of the run can be reported. When the agent ends, Honeypot commits what it left, and the handoff ends the visit with `to` and `head` in the same commit that opens the next visit or ends the run. `done` ends the run `succeeded`, and its pull request opens. `failed`, or an agent that ended without a report, ends the run `failed` with `agent_failed`. A step whose next visit would pass the factory's fix rounds plus one ends the run `failed` with `fix_rounds`, and the message names the step that sent the work back and how often. A visit's `base` is the commit it started from. A run that a retry started has `resumedFrom`: it starts at the blocked run's last step, from that visit's base, with the note it was handed, and a fresh count of fix rounds. A blocked run with no visits, from before workflows, is retried from the entry step. A transcript part of a factory run has the `visit` it belongs to. The `run.handoff` event says that a run left a step. The ledger's `handoff` entry names the visit's agent, the step it left, its outcome, and where the run went.
 
 A factory's state is worked out on every read and never stored. `off` means its switch is off. `paused` means it is on and Pause all is set. `at_limit` means a task waits in the queue because the factory's live runs, or every factory's, reached their limit. `running` means it has a live run and no task waits for a slot. `idle` means it is on with nothing live. A factory task's state comes from the task and its newest factory run, from any factory: none, a retried failed run, or a failed run the task was taken out after, is `queued` while the task is eligible; `running` is `in_flight`; `waiting` is `waiting`; `failed` is `blocked`; `succeeded` is `finished`. A factory shows a task that is no longer eligible only while it has a factory run. `live` counts the factory's runs that are `running` or `waiting`. `attention` is the first task that waits on the owner, or else the first blocked one. `tasks` lists the queue first, in queue order, then the rest, newest run first. Which run is newest, and which retry is oldest, goes by the order the rows were stored in, never by their times, because a clock can step back. A task's place in the queue is the id of its newest `assigned` activity entry, unless a person moved it or Retry put it first for that same assignment: then it is the stored place, on the same scale. Each factory stores its own places, so a task on two boards can hold a different place in each queue. A move stores a place halfway between its new neighbours, so only the moved task has one; when two neighbours share a place, the move stores a place for every queued task. Assigning the task again drops its stored place. The ledger lists the 30 newest entries. The Inbox's `finished` lists the 20 newest finished tasks. `readyWithoutAgent` lists the open tasks in the ready column that nobody assigned. `asking` lists the agents of queued and live tasks whose level for edits is Ask with no rule that allows every edit in the task's project, and those whose level for commands is Ask. The run limit is 1 to 5 and starts at 1. The limit across all factories is 1 to 10 and starts at 2.
+
+A finish report is worked out on every read and never stored. Every factory run of a task that ended has one, from any factory, and a task's reports list newest first. `attempt` counts the task's factory runs in the order they were stored, from 1. Its times are the run's and its visits' own: a step ends at its handoff, or when the run ended while it was at that step. A run that ran out of fix rounds recorded the visit a retry would start at, and nobody worked it, so its report leaves that visit out. `fixRounds` is how many times the work went back to the step it went back to most. `questions` and `requests` are the run's, oldest first, with their answers. `outcome` is `finished` with the pull request, or `blocked` with the run's failure reason. Its `message` is Honeypot's, and it is left out when the reason is the agent's own `failed` report, whose note the look back already quotes. The look back holds the only words an agent wrote: `summary` is the newest note of the workflow's entry step, and `verdicts` are the notes of every other step. A run from before workflows has no visits, so its report has no steps and no look back. Honeypot shows a report's agent words, and an agent's question, as text, never as markup. Token use and cost are not in it, because no runtime reports them to Honeypot yet.
 
 A finished factory task's `pullRequest` says what became of its run's branch. `opening` means Honeypot pushes the branch and opens the pull request now, or at its next start. `held` means the run finished before Honeypot opened pull requests, so nothing happens until a person asks for one. `failed` means the push (`push`) or the request to GitHub (`open`) failed, with the message, and nothing happens until a person retries. `open`, `closed`, and `merged` are GitHub's state as Honeypot last read it, with the pull request's number and page. The pull request goes to the GitHub repo of the task's issue, from a branch of the same name as the run's, `honeypot/run-<id>`, into that repo's default branch. Its title is the issue's title. Its body starts with `Closes #<number>`, says that a Honeypot agent made the change and that a person merges it, and quotes the issue's title in a code block marked as written outside Honeypot. The Inbox's `pullRequests` lists every finished task whose pull request is `open`, `opening`, or `failed`, newest first.
 

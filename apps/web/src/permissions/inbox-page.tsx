@@ -18,6 +18,7 @@ import { RotateCcwIcon } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router";
 import { ago, ticketRef } from "@/boards/parts";
+import { FinishReportButton } from "@/factory/finish-report";
 import { failureWords, useRetry } from "@/factory/parts";
 import { PullRequestBadge, PullRequestStatus } from "@/factory/pull-request";
 import {
@@ -250,7 +251,11 @@ function BlockedCard({ entry }: { entry: InboxFactoryTask }) {
 				>
 					<RotateCcwIcon /> Retry
 				</Button>
-				<Button variant="outline" size="sm" asChild>
+				<FinishReportButton
+					factoryId={entry.factory.id}
+					taskId={entry.task.id}
+				/>
+				<Button variant="ghost" size="sm" asChild>
 					<Link to={`/factory/${entry.factory.id}/tasks/${entry.task.id}`}>
 						Open task
 					</Link>
@@ -270,8 +275,12 @@ function FinishedCard({ entry }: { entry: InboxFactoryTask }) {
 					<PullRequestBadge pullRequest={entry.pullRequest} />
 				)}
 			</div>
-			<div className="mt-2">
-				<Button variant="outline" size="sm" asChild>
+			<div className="mt-2 flex flex-wrap gap-2">
+				<FinishReportButton
+					factoryId={entry.factory.id}
+					taskId={entry.task.id}
+				/>
+				<Button variant="ghost" size="sm" asChild>
 					<Link to={`/factory/${entry.factory.id}/tasks/${entry.task.id}`}>
 						Open task
 					</Link>

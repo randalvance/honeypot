@@ -539,3 +539,217 @@ test("a finished task shows its pull request, the Inbox lists it under PRs to ap
 			.getByRole("link", { name: "Pull request #3, merged, on GitHub" }),
 	).toBeVisible();
 });
+
+test("a finished task's report shows each step's time and agent, the question and its answer, and the agents' words as text, on the task and from the Inbox", async ({
+	page,
+	request,
+	honeypot,
+}) => {
+	const question = {
+		question: "Which <i>wording</i> should the banner use?",
+		options: [{ label: "14 days left", recommended: true }, { label: "Soon" }],
+	};
+	const seeded = await seed(
+		request,
+		[
+			{
+				number: 1,
+				title: "Banner copy",
+				body: [
+					`@implement tool ask_owner ${JSON.stringify(question)}`,
+					'@implement tool report_outcome {"outcome":"done","note":"Changed the <b>banner</b> copy."}',
+					'@review tool report_outcome {"outcome":"approved","note":"Reads well."}',
+				].join("\n"),
+			},
+		],
+		honeypot.github,
+	);
+	const factoryId = await factoryWith(request, seeded, [1], { on: true });
+	const run = await runOfTask(request, seeded.task(1));
+	let questionId: string | undefined;
+	await expect
+		.poll(async () => {
+			const { questions } = await (
+				await request.get(`/api/questions?waiting=true&runId=${run.id}`)
+			).json();
+			questionId = questions[0]?.id;
+			return questionId !== undefined;
+		})
+		.toBe(true);
+	await request.post(`/api/questions/${questionId}/answer`, {
+		data: { option: "14 days left" },
+	});
+	await release(honeypot.gateDir, run.id);
+
+	await page.goto(`/factory/${factoryId}/tasks/${seeded.task(1)}`);
+	const pane = page.getByRole("region", { name: "Task" });
+	await expect(pane.getByRole("heading", { name: /Finished/ })).toBeVisible();
+	await pane.getByRole("button", { name: "Open report" }).click();
+	const report = page.getByRole("dialog", { name: /Banner copy/ });
+	await expect(report).toContainText("Launch factory");
+	await expect(report.getByRole("region", { name: "Outcome" })).toContainText(
+		run.branch,
+	);
+	const times = report.getByRole("region", { name: "Time per step" });
+	await expect(times.getByRole("listitem")).toHaveText([
+		/Implement.*Scout · done/,
+		/Review.*Scout · approved/,
+	]);
+	const done = report.getByRole("region", { name: "What was done" });
+	await expect(done).toContainText("Written by Scout, the Implement agent");
+	await expect(done).toContainText("Changed the <b>banner</b> copy.");
+	const questions = report.getByRole("region", { name: "Questions asked" });
+	await expect(questions).toContainText(
+		"Which <i>wording</i> should the banner use?",
+	);
+	await expect(questions).toContainText("You answered: 14 days left");
+	await expect(report.getByRole("region", { name: "Look back" })).toContainText(
+		"Reads well.",
+	);
+	await expect(
+		report.locator("b, i"),
+		"the agents' words are text, never markup",
+	).toHaveCount(0);
+	await report.getByRole("button", { name: "Close" }).first().click();
+	await expect(report).toBeHidden();
+
+	await page.goto("/inbox");
+	await page.getByRole("tab", { name: /Finished/ }).click();
+	await page
+		.getByRole("list", { name: "Finished tasks" })
+		.getByRole("button", { name: "Open report" })
+		.click();
+	await expect(
+		page
+			.getByRole("dialog", { name: /Banner copy/ })
+			.getByRole("region", { name: "Questions asked" }),
+	).toContainText("You answered: 14 days left");
+});
+
+test("the Inbox opens a blocked task's report, and after Retry the report of each attempt", async ({
+	page,
+	request,
+	honeypot,
+}) => {
+	const seeded = await seed(
+		request,
+		[
+			{
+				number: 1,
+				title: "Never good enough",
+				body: '@review tool report_outcome {"outcome":"changes_requested","note":"Still wrong."}',
+			},
+		],
+		honeypot.github,
+	);
+	const factoryId = await factoryWith(request, seeded, [1]);
+	await request.put(`/api/factories/${factoryId}`, {
+		data: { on: true, fixRounds: 0 },
+	});
+	const first = await runOfTask(request, seeded.task(1));
+	await release(honeypot.gateDir, first.id);
+
+	await page.goto("/inbox");
+	await page.getByRole("tab", { name: /Blocked/ }).click();
+	const blocked = page.getByRole("list", { name: "Blocked tasks" });
+	await blocked.getByRole("button", { name: "Open report" }).click();
+	const report = page.getByRole("dialog", { name: /Never good enough/ });
+	const outcome = report.getByRole("region", { name: "Outcome" });
+	await expect(outcome).toContainText("Blocked · Out of fix rounds");
+	await expect(outcome).toContainText("Fix rounds used: 1");
+	await expect(report.getByRole("tab")).toHaveCount(0);
+	await report.getByRole("button", { name: "Close" }).first().click();
+
+	await blocked.getByRole("button", { name: "Retry" }).click();
+	let second: string | undefined;
+	await expect
+		.poll(async () => {
+			const { runs } = await (await request.get("/api/runs")).json();
+			second = (runs as { id: string; task?: { id: string } }[]).find(
+				(run) => run.task?.id === seeded.task(1) && run.id !== first.id,
+			)?.id;
+			return second !== undefined;
+		})
+		.toBe(true);
+	await release(honeypot.gateDir, second as RunId);
+	await blocked.getByRole("button", { name: "Open report" }).click();
+	await expect(report.getByRole("tab")).toHaveText([
+		"Attempt 2 · newest",
+		"Attempt 1",
+	]);
+	await expect(report.getByRole("region", { name: "Outcome" })).toContainText(
+		"Carried on from attempt 1",
+	);
+	await report.getByRole("tab", { name: "Attempt 1" }).click();
+	await expect(report).toContainText("Attempt 1");
+	await expect(
+		report.getByRole("region", { name: "Outcome" }),
+	).not.toContainText("Carried on");
+});
+
+test("a task retried twice at review points every later attempt at the implementer's summary in the first", async ({
+	page,
+	request,
+	honeypot,
+}) => {
+	const seeded = await seed(
+		request,
+		[
+			{
+				number: 1,
+				title: "Flaky review",
+				body: [
+					'@implement tool report_outcome {"outcome":"done","note":"Wrote the change."}',
+					'@review tool report_outcome {"outcome":"failed","note":"Could not read the diff."}',
+				].join("\n"),
+			},
+		],
+		honeypot.github,
+	);
+	const factoryId = await factoryWith(request, seeded, [1], { on: true });
+	const taskId = seeded.task(1);
+	const runIds = async () => {
+		const { runs } = await (await request.get("/api/runs")).json();
+		return (runs as { id: RunId; task?: { id: string } }[])
+			.filter((run) => run.task?.id === taskId)
+			.map((run) => run.id);
+	};
+	const blockedAfter = async (count: number) => {
+		await expect.poll(async () => (await runIds()).length).toBe(count);
+		const [newest] = await runIds();
+		await release(honeypot.gateDir, newest as RunId);
+		await expect
+			.poll(async () => {
+				const { factory } = await (
+					await request.get(`/api/factories/${factoryId}`)
+				).json();
+				return factory.counts.blocked;
+			})
+			.toBe(1);
+	};
+	await blockedAfter(1);
+	for (const count of [2, 3]) {
+		await request.post(`/api/factories/${factoryId}/tasks/${taskId}/retry`);
+		await blockedAfter(count);
+	}
+
+	await page.goto(`/factory/${factoryId}/tasks/${taskId}`);
+	await page
+		.getByRole("region", { name: "Task" })
+		.getByRole("button", { name: "Open report" })
+		.click();
+	const report = page.getByRole("dialog", { name: /Flaky review/ });
+	await expect(report.getByRole("tab")).toHaveCount(3);
+	const done = report.getByRole("region", { name: "What was done" });
+	await expect(done).toContainText(
+		"This attempt carried on at Review, so the implementer's summary is in the report of attempt 1.",
+	);
+	await expect(report.getByRole("region", { name: "Outcome" })).toContainText(
+		"Carried on from attempt 2",
+	);
+	await done.getByRole("button", { name: "attempt 1" }).click();
+	await expect(
+		report.getByRole("tab", { name: "Attempt 1", selected: true }),
+	).toBeVisible();
+	await expect(done).toContainText("Wrote the change.");
+});
