@@ -105,7 +105,15 @@ function FinishReportDialog({
 						</TabsList>
 					</Tabs>
 				)}
-				{report && <ReportBody report={report} />}
+				{report && (
+					<ReportBody
+						report={report}
+						earlier={list.find(
+							(candidate) => candidate.runId === report.resumedFrom,
+						)}
+						onOpen={setPicked}
+					/>
+				)}
 			</div>
 			<DialogFooter className="border-t bg-muted/50 px-4 py-3">
 				<DialogClose asChild>
@@ -157,19 +165,49 @@ function ReportHeader({ report }: { report: FinishReport }) {
 	);
 }
 
-function ReportBody({ report }: { report: FinishReport }) {
+function ReportBody({
+	report,
+	earlier,
+	onOpen,
+}: {
+	report: FinishReport;
+	/** The blocked attempt this one carried on. */
+	earlier?: FinishReport;
+	onOpen: (runId: string) => void;
+}) {
+	const carriedOn = earlier && (
+		<Button
+			variant="link"
+			size="sm"
+			className="h-auto p-0 text-xs"
+			onClick={() => onOpen(earlier.runId)}
+		>
+			attempt {earlier.attempt}
+		</Button>
+	);
 	return (
 		<>
-			<Outcome report={report} />
+			<Outcome report={report} carriedOn={carriedOn} />
 			<div className="grid gap-6 md:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
 				<Section title="What was done">
 					{report.lookBack.summary ? (
 						<AgentWords note={report.lookBack.summary} />
+					) : report.steps.length === 0 ? (
+						<p className="text-sm text-muted-foreground">
+							This run is from before steps, so no agent wrote a step report.
+						</p>
+					) : carriedOn &&
+						earlier?.lookBack.summary &&
+						!report.steps.some(
+							(step) => step.step.id === earlier.lookBack.summary?.stepId,
+						) ? (
+						<p className="text-sm text-muted-foreground">
+							This attempt carried on at {report.steps[0]?.step.name}, so the
+							implementer's summary is in the report of {carriedOn}.
+						</p>
 					) : (
 						<p className="text-sm text-muted-foreground">
-							{report.steps.length === 0
-								? "This run is from before steps, so no agent wrote a step report."
-								: "No implementer reported what it did."}
+							No implementer reported what it did.
 						</p>
 					)}
 				</Section>
@@ -262,7 +300,13 @@ function ReportBody({ report }: { report: FinishReport }) {
 	);
 }
 
-function Outcome({ report }: { report: FinishReport }) {
+function Outcome({
+	report,
+	carriedOn,
+}: {
+	report: FinishReport;
+	carriedOn: React.ReactNode;
+}) {
 	const { outcome } = report;
 	return (
 		<section
@@ -276,7 +320,7 @@ function Outcome({ report }: { report: FinishReport }) {
 		>
 			<p className="font-medium">
 				{outcome.kind === "finished"
-					? "Finished, and Honeypot opened its pull request"
+					? "Finished"
 					: `Blocked · ${failureWords[outcome.reason]}`}
 			</p>
 			{outcome.kind === "blocked" && outcome.message !== undefined && (
@@ -291,9 +335,7 @@ function Outcome({ report }: { report: FinishReport }) {
 					Fix rounds used:{" "}
 					<span className="tabular-nums">{report.fixRounds}</span>
 				</span>
-				{report.resumedFrom && (
-					<span>Carried on from attempt {report.attempt - 1}</span>
-				)}
+				{carriedOn && <span>Carried on from {carriedOn}</span>}
 			</div>
 		</section>
 	);
