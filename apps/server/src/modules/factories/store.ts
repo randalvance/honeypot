@@ -18,6 +18,7 @@ import type { ProjectId, RepoRef } from "../projects/model.ts";
 import { repoKey, sameRepoKey } from "../projects/model.ts";
 import type { Projects } from "../projects/store.ts";
 import type { PullRequests } from "../pull-requests/store.ts";
+import type { QuestionsStore } from "../questions/store.ts";
 import type { Run, RunId, TaskRun } from "../runs/model.ts";
 import { runs as runRows } from "../runs/schema.ts";
 import type { Runs } from "../runs/store.ts";
@@ -46,6 +47,7 @@ import {
 	type QueueMove,
 	taskBrief,
 } from "./model.ts";
+import { type FinishReport, finishReport } from "./report.ts";
 import {
 	factories,
 	factoryQueueRanks,
@@ -86,6 +88,11 @@ export interface Factories {
 	takeOut(id: FactoryId, taskId: TaskId): FactoryDetail;
 	/** What the Inbox lists from every factory. */
 	inbox(): FactoryInbox;
+	/**
+	 * A finish report for each of the task's factory runs that ended, from any factory, newest first. A task Honeypot
+	 * does not have is `not_found`.
+	 */
+	reports(id: FactoryId, taskId: TaskId): FinishReport[];
 	/** What happened in the factory, newest first. */
 	ledger(id: FactoryId): LedgerEntry[];
 	/**
@@ -129,11 +136,13 @@ export function createFactories(deps: {
 	readonly projects: Projects;
 	readonly runs: Runs;
 	readonly permissions: PermissionsStore;
+	readonly questions: QuestionsStore;
 	readonly pullRequests: PullRequests;
 	/** The sync period of the timed sync. */
 	readonly syncEveryMs?: number;
 }): Factories {
-	const { db, boards, projects, runs, permissions, pullRequests } = deps;
+	const { db, boards, projects, runs, permissions, questions, pullRequests } =
+		deps;
 	const syncEveryMs = deps.syncEveryMs ?? defaultSyncEveryMs;
 	let started = false;
 	let closing: Promise<void> | undefined;
@@ -876,6 +885,61 @@ export function createFactories(deps: {
 				finished: finished.sort(newestFirst).slice(0, inboxFinished),
 				pullRequests: toReview.sort(newestFirst),
 			};
+		},
+
+		reports(id, taskId) {
+			requireFactory(db.read, id);
+			const task = db.read
+				.select({
+					taskId: taskRows.id,
+					repoKey: taskRows.repoKey,
+					number: taskRows.number,
+					title: taskRows.title,
+					url: taskRows.issueUrl,
+				})
+				.from(taskRows)
+				.where(eq(taskRows.id, taskId))
+				.get();
+			if (!task) throw new ApiError(notFound("task").error);
+			const rows = db.read
+				.select({
+					id: runRows.id,
+					factoryId: runRows.factoryId,
+					factoryName: boardRows.name,
+				})
+				.from(runRows)
+				.leftJoin(factories, eq(factories.id, runRows.factoryId))
+				.leftJoin(boardRows, eq(boardRows.id, factories.boardId))
+				.where(and(eq(runRows.taskId, taskId), isNotNull(runRows.factoryId)))
+				.orderBy(asc(sql`${runRows}.rowid`))
+				.all();
+			const ran = rows.map((row) => ({ row, run: runs.get(row.id) }));
+			const pulls = pullRequests.of(
+				db.read,
+				ran.flatMap(({ run }) =>
+					run.state.kind === "succeeded" ? [run.id] : [],
+				),
+			);
+			const reports = ran.flatMap(({ row, run }, index) => {
+				const owner = { kind: "run", runId: run.id } as const;
+				const report = finishReport({
+					run,
+					attempt: index + 1,
+					task: { ...ledgerTask(task), url: task.url },
+					factory: {
+						id: row.factoryId as FactoryId,
+						name: row.factoryName ?? "A deleted factory",
+					},
+					...(run.workflow && {
+						workflow: workflowOf(db.read, run.workflow.id),
+					}),
+					questions: questions.list({ owner }).reverse(),
+					requests: permissions.requests({ owner }).reverse(),
+					pullRequest: pulls.get(run.id),
+				});
+				return report ? [report] : [];
+			});
+			return reports.reverse();
 		},
 
 		ledger(id) {

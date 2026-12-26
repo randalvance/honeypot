@@ -121,6 +121,7 @@ export async function start(config: Config): Promise<RunningServer> {
 		projects,
 		runs,
 		permissions,
+		questions,
 		pullRequests,
 		...(config.syncEveryMs === undefined
 			? {}

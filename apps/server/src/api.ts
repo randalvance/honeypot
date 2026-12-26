@@ -63,6 +63,12 @@ export type {
 	LedgerTask,
 } from "./modules/factories/model.ts";
 export type {
+	AgentNote,
+	FinishReport,
+	ReportOutcome,
+	ReportStep,
+} from "./modules/factories/report.ts";
+export type {
 	ActionKind,
 	AgentAction,
 	Answer,
