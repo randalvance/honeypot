@@ -186,6 +186,22 @@ const storedRows: { [Type in ServerEventType]: [unknown, ...unknown[]] } = {
 			at: "2026-12-26T09:30:00.000Z",
 		},
 	],
+	"question.changed": [
+		{
+			type: "question.changed",
+			questionId: "9d4b2f6e-1c8a-4e37-b5d0-2a6c8e4f1b93",
+			runId: "4a7c9e1b-3d5f-4a26-b8e0-1c3f5a7d9b24",
+			seq: 23,
+			at: "2026-12-27T09:30:00.000Z",
+		},
+		{
+			type: "question.changed",
+			questionId: "9d4b2f6e-1c8a-4e37-b5d0-2a6c8e4f1b93",
+			chatId: "8e2b4d6f-1a3c-4b79-8d05-6f9a1c3e5b72",
+			seq: 24,
+			at: "2026-12-27T09:30:01.000Z",
+		},
+	],
 };
 
 test("every event row ever stored still parses with today's schema", () => {

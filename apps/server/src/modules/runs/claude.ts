@@ -18,6 +18,7 @@ import {
 	type ChatTurn,
 	type ChatTurnEnd,
 	type PermissionGate,
+	type Resume,
 	type RuntimeAdapter,
 	type Session,
 	type SessionEnd,
@@ -151,7 +152,10 @@ export function createClaudeRuntime(deps: Deps): RuntimeAdapter {
 						for (const part of extractSdkParts(message)) {
 							session.onPart?.(part);
 						}
-						if (message.type === "result") {
+						if (
+							message.type === "result" &&
+							!droppedCall(message, session.resume)
+						) {
 							return toEnd(message, sessionId, session.cwd, access);
 						}
 					}
@@ -213,7 +217,10 @@ export function createClaudeRuntime(deps: Deps): RuntimeAdapter {
 						for (const part of extractSdkParts(message)) {
 							turn.onPart?.(part);
 						}
-						if (message.type === "result") {
+						if (
+							message.type === "result" &&
+							!droppedCall(message, turn.afterRequest)
+						) {
 							const end = toEnd(message, sessionId, turn.cwd, access);
 							return end.kind === "waiting" || sessionId === undefined
 								? end
@@ -282,7 +289,11 @@ function runOptions(
 		permissionMode,
 		disallowedTools,
 		maxTurns: 100,
-		env: agentEnv(session.scratch, session.gitEnv),
+		env: agentEnv(
+			session.scratch,
+			session.gitEnv,
+			session.resume?.dropDeferredCall === true,
+		),
 		abortController,
 	};
 	return { options, access };
@@ -330,7 +341,11 @@ function chatOptions(
 			...(repoPath === undefined ? [] : [`Edit(/${repoPath}/**)`]),
 		],
 		maxTurns: 100,
-		env: agentEnv(turn.scratch, turn.gitEnv),
+		env: agentEnv(
+			turn.scratch,
+			turn.gitEnv,
+			turn.afterRequest?.dropDeferredCall === true,
+		),
 		abortController,
 	};
 	return { options, access };
@@ -502,16 +517,30 @@ function confine(
 	};
 }
 
+/**
+ * Claude Code checks a deferred call's tool before the in-process Honeypot tools connect, so it cannot make a
+ * Honeypot tool's call again. A resume that answers one drops the call instead, and only that resume, so a
+ * permission resume still makes its call again.
+ */
 function agentEnv(
 	scratch: string,
-	extra?: Readonly<Record<string, string>>,
+	extra: Readonly<Record<string, string>>,
+	dropDeferredCall: boolean,
 ): Record<string, string | undefined> {
-	const { GITHUB_TOKEN: _github, GH_TOKEN: _gh, ...inherited } = process.env;
+	const {
+		GITHUB_TOKEN: _github,
+		GH_TOKEN: _gh,
+		CLAUDE_CODE_DROP_UNAVAILABLE_DEFERRED_TOOL: _drop,
+		...inherited
+	} = process.env;
 	const config = configDir(scratch);
 	return {
 		...inherited,
 		...extra,
 		...(config === undefined ? {} : { CLAUDE_CONFIG_DIR: config }),
+		...(dropDeferredCall
+			? { CLAUDE_CODE_DROP_UNAVAILABLE_DEFERRED_TOOL: "1" }
+			: {}),
 		CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
 	};
 }
@@ -563,6 +592,20 @@ function briefing(session: Session): string {
 		`# This run\n\nWork only in ${cwd}, on the branch ${branch}. You may commit as you go. When you finish, Honeypot commits whatever you leave uncommitted. Do not push, and do not switch branches.`,
 	);
 	return sections.filter((section) => section !== "").join("\n\n");
+}
+
+/**
+ * The result Claude Code ends a turn with when it drops a deferred call. It then reads the resume's prompt
+ * as the next turn, so the session goes on.
+ */
+function droppedCall(
+	result: SDKResultMessage,
+	resume: Pick<Resume, "dropDeferredCall"> | undefined,
+): boolean {
+	return (
+		resume?.dropDeferredCall === true &&
+		result.terminal_reason === "tool_deferred_unavailable"
+	);
 }
 
 function toEnd(

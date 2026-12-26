@@ -1513,3 +1513,168 @@ test("every row stored before workflows existed is still there after the upgrade
 		{ timeout: 10_000, interval: 20 },
 	);
 }, 30_000);
+
+test("every row stored before questions existed is still there after the upgrade, and a run and a chat that waited on a request still wait on it", async () => {
+	const dbPath = tempDbPath();
+	const ids = {
+		project: randomUUID(),
+		agent: randomUUID(),
+		run: randomUUID(),
+		chat: randomUUID(),
+		runRequest: randomUUID(),
+		chatRequest: randomUUID(),
+	};
+	const at = "2026-12-20T10:00:00.000Z";
+	const old = databaseAt(dbPath, "0015_workflows");
+	const insert = (sql: string, ...values: unknown[]) =>
+		old.prepare(sql).run(...values);
+	insert("insert into projects (id, name) values (?, 'Checkout')", ids.project);
+	insert(
+		"insert into project_repos (project_id, kind, key, default_branch) values (?, 'github', 'acme/api', 'main')",
+		ids.project,
+	);
+	insert(
+		"insert into agents (id, name, profile) values (?, 'Scout', ?)",
+		ids.agent,
+		JSON.stringify({ systemPrompt: "", skills: [], mcpServers: {} }),
+	);
+	insert(
+		`insert into runs (id, project_id, repo_kind, repo_key, repo_default_branch, agent_id, agent_name, brief, state, started_at, claude_session_id, waiting_since)
+		values (?, ?, 'github', 'acme/api', 'main', ?, 'Scout', 'add a line', 'running', ?, 'session-run', ?)`,
+		ids.run,
+		ids.project,
+		ids.agent,
+		at,
+		at,
+	);
+	insert(
+		"insert into run_parts (run_id, part, at) values (?, ?, ?)",
+		ids.run,
+		JSON.stringify({
+			kind: "tool_call",
+			callId: "call-1",
+			name: "Edit",
+			input: { file_path: "README.md" },
+		}),
+		at,
+	);
+	insert(
+		`insert into chats (id, title, agent_kind, agent_id, agent_name, project_id, claude_session_id, status, created_at, updated_at)
+		values (?, 'Scout chat', 'agent', ?, 'Scout', ?, 'session-chat', 'waiting', ?, ?)`,
+		ids.chat,
+		ids.agent,
+		ids.project,
+		at,
+		at,
+	);
+	insert(
+		"insert into chat_messages (id, chat_id, role, parts, status, created_at) values (?, ?, 'assistant', '[]', 'streaming', ?)",
+		randomUUID(),
+		ids.chat,
+		at,
+	);
+	const request = (
+		id: string,
+		ownerKind: string,
+		ownerId: string,
+		tool: string,
+		input: object,
+		action: object,
+	) =>
+		insert(
+			`insert into permission_requests (id, subject, agent_name, owner_kind, owner_id, owner_label, project_id, call_id, tool, input, action, risky, state, state_kind, created_at)
+			values (?, ?, 'Scout', ?, ?, 'add a line', ?, ?, ?, ?, ?, 0, '{"kind":"waiting"}', 'waiting', ?)`,
+			id,
+			ids.agent,
+			ownerKind,
+			ownerId,
+			ids.project,
+			`call-${id}`,
+			tool,
+			JSON.stringify(input),
+			JSON.stringify(action),
+			at,
+		);
+	request(
+		ids.runRequest,
+		"run",
+		ids.run,
+		"Edit",
+		{ file_path: "README.md" },
+		{ kind: "edit", target: "README.md" },
+	);
+	request(
+		ids.chatRequest,
+		"chat",
+		ids.chat,
+		"Bash",
+		{ command: "make test" },
+		{ kind: "command", target: "make test" },
+	);
+	insert(
+		`insert into permission_decisions (at, subject, agent_name, owner_kind, owner_id, owner_label, call_id, tool, action, outcome, by, by_type)
+		values (?, ?, 'Scout', 'run', ?, 'add a line', 'call-0', 'Read', ?, 'allowed', ?, 'level')`,
+		at,
+		ids.agent,
+		ids.run,
+		JSON.stringify({ kind: "read", target: "README.md" }),
+		JSON.stringify({ type: "level", kind: "read", level: "allow" }),
+	);
+	insert(
+		"insert into events (type, at, data) values ('run.changed', ?, ?)",
+		at,
+		JSON.stringify({ runId: ids.run }),
+	);
+	const tables = (
+		old
+			.prepare(
+				"select name from sqlite_master where type = 'table' and name not like 'sqlite_%' and name not like '__drizzle%'",
+			)
+			.all() as { name: string }[]
+	).map(({ name }) => name);
+	const dump = (db: BetterSqlite3.Database) =>
+		Object.fromEntries(
+			tables.map((table) => [
+				table,
+				db.prepare(`select * from ${table} order by rowid`).all(),
+			]),
+		);
+	const before = dump(old);
+	old.close();
+
+	const server = await startFresh(dbPath);
+	const upgraded = new BetterSqlite3(dbPath, { readonly: true });
+	onTestFinished(() => {
+		upgraded.close();
+	});
+	const after = dump(upgraded);
+	expect({
+		...after,
+		// The start itself appends server.started and seeds the workflow.
+		events: after.events?.slice(0, 1),
+		workflows: after.workflows?.filter(
+			(row) => (row as { id: string }).id !== seedWorkflow.id,
+		),
+	}).toEqual(before);
+	expect(upgraded.prepare("select count(*) as n from questions").get()).toEqual(
+		{ n: 0 },
+	);
+
+	const api = hc<AppType>(server.url.href).api;
+	const run = await api.runs[":runId"].$get({ param: { runId: ids.run } });
+	if (run.status !== 200) throw new Error("expected 200");
+	expect((await run.json()).run.state).toEqual({ kind: "waiting", since: at });
+	const chat = await api.chats[":chatId"].$get({ param: { chatId: ids.chat } });
+	if (chat.status !== 200) throw new Error("expected 200");
+	expect((await chat.json()).chat.status).toBe("waiting");
+	const waiting = await api.permissions.requests.$get({
+		query: { waiting: "true" },
+	});
+	if (waiting.status !== 200) throw new Error("expected 200");
+	expect((await waiting.json()).requests.map((row) => row.id).sort()).toEqual(
+		[ids.runRequest, ids.chatRequest].sort(),
+	);
+	const questions = await api.questions.$get({ query: { waiting: "true" } });
+	if (questions.status !== 200) throw new Error("expected 200");
+	expect((await questions.json()).questions).toEqual([]);
+});

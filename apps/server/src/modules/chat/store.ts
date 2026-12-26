@@ -10,7 +10,7 @@ import { emptyProfile, type MemoryNote } from "../agents/model.ts";
 import type { Agents } from "../agents/store.ts";
 import type { Boards } from "../boards/store.ts";
 import { boardTools } from "../boards/tools.ts";
-import { afterRestart, type RequestOwner } from "../permissions/model.ts";
+import type { RequestOwner } from "../permissions/model.ts";
 import type { GateScope, PermissionsStore } from "../permissions/store.ts";
 import {
 	type Project,
@@ -20,10 +20,12 @@ import {
 	sameRepoKey,
 } from "../projects/model.ts";
 import type { Projects } from "../projects/store.ts";
+import type { QuestionsStore } from "../questions/store.ts";
 import { TranscriptPart } from "../runs/model.ts";
 import {
 	type ChatTurn,
 	createRuntime,
+	joinTools,
 	type RuntimeConfig,
 } from "../runs/runtime.ts";
 import {
@@ -77,12 +79,13 @@ export function createChats(deps: {
 	readonly agents: Agents;
 	readonly boards: Boards;
 	readonly permissions: PermissionsStore;
+	readonly questions: QuestionsStore;
 	readonly workspaceDir: string;
 	readonly skillsDir: string;
 	readonly hiddenDirs: readonly string[];
 	readonly runtime: RuntimeConfig;
 }): Chats {
-	const { db, projects, agents, boards, permissions } = deps;
+	const { db, projects, agents, boards, permissions, questions } = deps;
 	const workspaceRoot = resolve(deps.workspaceDir);
 	const runtime = createRuntime(deps.runtime, {
 		skillsDir: deps.skillsDir,
@@ -194,14 +197,16 @@ export function createChats(deps: {
 		const scratch = join(chatDir, "scratch");
 		const context = buildTurnContext(chat);
 		const repoPath = chat.repo && readablePath(chat.repo);
-		const tools =
+		const tools = joinTools(
 			chat.projectId === undefined
 				? undefined
 				: boardTools(
 						boards,
 						chat.projectId,
 						chat.agent.kind === "agent" ? chat.agent.agentId : undefined,
-					);
+					),
+			questions.tools(scope.owner),
+		);
 
 		const failTurn = (message: string, sessionId?: string) => {
 			if (signal.aborted) return;
@@ -420,7 +425,8 @@ export function createChats(deps: {
 		if (closing !== undefined || live.has(id)) return;
 		const row = db.read.select().from(chats).where(eq(chats.id, id)).get();
 		if (row?.status !== "waiting") return;
-		if (permissions.unsettled(ownerOf(id))?.kind === "waiting") return;
+		const unsettled = permissions.unsettled(ownerOf(id));
+		if (unsettled?.kind === "waiting") return;
 		const messageId = openMessage(id);
 		const { claudeSessionId } = row;
 		if (messageId === undefined || claudeSessionId === null) return;
@@ -436,7 +442,12 @@ export function createChats(deps: {
 		launchTurn(
 			toChat(requireChat(db.read, id)),
 			messageId,
-			{ afterRequest: {} },
+			{
+				afterRequest:
+					unsettled?.kind === "answered" && unsettled.dropsCall
+						? { prompt: unsettled.prompt, dropDeferredCall: true }
+						: {},
+			},
 			claudeSessionId,
 		);
 	};
@@ -673,7 +684,12 @@ export function createChats(deps: {
 					launchTurn(
 						toChat(row),
 						messageId,
-						{ afterRequest: { prompt: afterRestart(unsettled.request) } },
+						{
+							afterRequest: {
+								prompt: unsettled.prompt,
+								dropDeferredCall: unsettled.dropsCall,
+							},
+						},
 						row.claudeSessionId,
 					);
 					continue;

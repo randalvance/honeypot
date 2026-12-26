@@ -16,7 +16,7 @@ const statusLabels = {
 /** A project on acme/api, a synced board on it with the given issues, and an agent. */
 async function seed(
 	request: APIRequestContext,
-	issues: { number: number; title: string }[],
+	issues: { number: number; title: string; body?: string }[],
 	github: { issues(name: string): object[] },
 	{ edits = true } = {},
 ) {
@@ -319,6 +319,60 @@ test("a run that asks before an edit waits beside its task, and the owner answer
 	await card.getByRole("button", { name: "Allow once" }).click();
 	await release(honeypot.gateDir, run.id);
 	await expect(pane.getByRole("heading", { name: "Finished" })).toBeVisible();
+});
+
+test("an agent that asks a question waits beside its task, holds the slot, and the owner answers it there", async ({
+	page,
+	request,
+	honeypot,
+}) => {
+	const question = {
+		question: "Which wording should the banner use?",
+		options: [
+			{
+				label: "14 days left",
+				description: "Says what happens next.",
+				recommended: true,
+			},
+			{ label: "Trial ends soon" },
+		],
+	};
+	const seeded = await seed(
+		request,
+		[
+			{
+				number: 1,
+				title: "Banner copy",
+				body: `@implement tool ask_owner ${JSON.stringify(question)}`,
+			},
+			{ number: 2, title: "Add a footer" },
+		],
+		honeypot.github,
+	);
+	const factoryId = await factoryWith(request, seeded, [1, 2], { on: true });
+	const run = await runOfTask(request, seeded.task(1));
+
+	await page.goto(`/factory/${factoryId}`);
+	const waiting = section(page, "Waiting on you");
+	await expect(waiting).toContainText("Banner copy");
+	await expect(section(page, "Queue")).toContainText("Add a footer");
+	await waiting.getByRole("button", { name: /Banner copy/ }).click();
+	const pane = page.getByRole("region", { name: "Task" });
+	const card = pane.getByRole("region", { name: "Question from Scout" });
+	await expect(card).toContainText("Which wording should the banner use?");
+	await expect(card.getByRole("radio")).toHaveCount(2);
+	await expect(card).toContainText("Recommended");
+	await expect(pane).toContainText("holds this factory's slot");
+	await expect(
+		card.getByRole("button", { name: "Send answer" }),
+	).toBeDisabled();
+
+	await card.getByRole("radio", { name: /14 days left/ }).check();
+	await card.getByRole("button", { name: "Send answer" }).click();
+	await release(honeypot.gateDir, run.id);
+	await expect(pane.getByRole("heading", { name: "Finished" })).toBeVisible();
+	await expect(pane).toContainText("mcp__honeypot__ask_owner");
+	await expect(section(page, "In flight")).toContainText("Add a footer");
 });
 
 test("Pause all holds every queue until the owner resumes, and the overview's ledger records it", async ({
