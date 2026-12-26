@@ -442,12 +442,7 @@ export function createChats(deps: {
 		launchTurn(
 			toChat(requireChat(db.read, id)),
 			messageId,
-			{
-				afterRequest:
-					unsettled?.kind === "answered" && unsettled.dropsCall
-						? { prompt: unsettled.prompt, dropDeferredCall: true }
-						: {},
-			},
+			{ afterRequest: {} },
 			claudeSessionId,
 		);
 	};
@@ -685,10 +680,10 @@ export function createChats(deps: {
 						toChat(row),
 						messageId,
 						{
-							afterRequest: {
-								prompt: unsettled.prompt,
-								dropDeferredCall: unsettled.dropsCall,
-							},
+							afterRequest:
+								unsettled.prompt === undefined
+									? {}
+									: { prompt: unsettled.prompt },
 						},
 						row.claudeSessionId,
 					);

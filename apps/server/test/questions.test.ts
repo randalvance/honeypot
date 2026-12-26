@@ -60,7 +60,7 @@ async function serve({
 	return { server, gateDir, dbPath, api: hc<AppType>(server.url.href).api };
 }
 
-/** What the stub agent was told when its session resumed with a prompt. */
+/** What the stub agent was told when its session resumed with a prompt. A question's answer never comes this way. */
 function told(
 	dbPath: string,
 	owner: { runId: string } | { chatId: string },
@@ -79,8 +79,15 @@ function told(
 	return existsSync(file) ? readFileSync(file, "utf8") : "";
 }
 
-function reply(questionId: string, ...lines: string[]): string {
-	return `[Honeypot] The reply to your ask_owner question ${questionId}. It takes the place of that call's result, so do not make the call again.\n\n${lines.join("\n")}\n`;
+/** The result the agent got for its question's call. */
+async function replyTo(
+	api: Api,
+	runId: string,
+	question: { callId: string },
+): Promise<string | undefined> {
+	return (await results(api, runId)).find(
+		(part) => part.callId === question.callId,
+	)?.output;
 }
 
 type Api = Awaited<ReturnType<typeof serve>>["api"];
@@ -172,7 +179,7 @@ async function readQuestion(api: Api, questionId: string) {
 }
 
 test(
-	"an agent asks, the run waits on the owner, and the owner's answer carries the session on in place of the call's result",
+	"an agent asks, the run waits on the owner, and the owner's answer comes back as the call's result",
 	async () => {
 		const { api, server, dbPath } = await serve();
 		const run = await startRun(
@@ -211,18 +218,21 @@ test(
 		});
 		expect(answered.status).toBe(200);
 		await runIs(api, run.id, "succeeded");
-		expect(told(dbPath, { runId: run.id })).toBe(
-			reply(
-				question.id,
+		expect(await replyTo(api, run.id, question)).toBe(
+			[
 				"The owner answered your question.",
 				"They chose: object.action",
 				"They wrote: Use past tense.",
-			),
+			].join("\n"),
 		);
 		expect(
 			(await results(api, run.id)).map((part) => part.output),
-			"the question's call is dropped, not made again",
-		).toEqual(["Updated README.md"]);
+			"the question's call has one result",
+		).toHaveLength(2);
+		expect(
+			told(dbPath, { runId: run.id }),
+			"the session resumed with no prompt",
+		).toBe("");
 		expect((await readQuestion(api, question.id)).state).toMatchObject({
 			kind: "answered",
 			answer: { option: "object.action", text: "Use past tense." },
@@ -240,7 +250,7 @@ test(
 test(
 	"the owner cancels a question, and the agent is told no answer is coming and carries on",
 	async () => {
-		const { api, server, dbPath } = await serve();
+		const { api, server } = await serve();
 		const run = await startRun(
 			api,
 			server.url,
@@ -250,9 +260,7 @@ test(
 
 		expect((await cancel(api, question.id)).status).toBe(200);
 		await runIs(api, run.id, "succeeded");
-		expect(told(dbPath, { runId: run.id })).toBe(
-			reply(question.id, cancelledText),
-		);
+		expect(await replyTo(api, run.id, question)).toBe(cancelledText);
 		expect((await readQuestion(api, question.id)).state).toMatchObject({
 			kind: "cancelled",
 			delivered: true,
@@ -300,7 +308,7 @@ test(
 test(
 	"a question with no options takes a written answer, and a question asked from a subagent is refused without asking",
 	async () => {
-		const { api, server, dbPath } = await serve();
+		const { api, server } = await serve();
 		const run = await startRun(
 			api,
 			server.url,
@@ -320,12 +328,8 @@ test(
 		await runIs(api, run.id, "succeeded");
 		const outputs = (await results(api, run.id)).map((part) => part.output);
 		expect(outputs[1]).toMatch(/^A subagent cannot ask the owner/);
-		expect(told(dbPath, { runId: run.id })).toBe(
-			reply(
-				question.id,
-				"The owner answered your question.",
-				"They wrote: Teal",
-			),
+		expect(await replyTo(api, run.id, question)).toBe(
+			["The owner answered your question.", "They wrote: Teal"].join("\n"),
 		);
 	},
 	timeout,
@@ -354,11 +358,9 @@ test(
 			(await answer(second.api, question.id, { option: "ui_ prefix" })).status,
 		).toBe(200);
 		await runIs(second.api, run.id, "succeeded");
-		expect(told(dbPath, { runId: run.id })).toBe(
-			reply(
-				question.id,
-				"The owner answered your question.",
-				"They chose: ui_ prefix",
+		expect(await replyTo(second.api, run.id, question)).toBe(
+			["The owner answered your question.", "They chose: ui_ prefix"].join(
+				"\n",
 			),
 		);
 	},
@@ -395,17 +397,20 @@ test(
 		await vi.waitFor(() => expect(existsSync(gate)).toBe(true), wait);
 		await rm(gate);
 		await runIs(second.api, run.id, "succeeded");
-		expect(told(dbPath, { runId: run.id })).toBe(
-			reply(
-				question.id,
-				"The owner answered your question.",
-				"They chose: ui_ prefix",
+		expect(await replyTo(second.api, run.id, question)).toBe(
+			["The owner answered your question.", "They chose: ui_ prefix"].join(
+				"\n",
 			),
 		);
 		expect(
 			(await results(second.api, run.id)).map((part) => part.output),
 			"the agent does not ask again",
-		).toEqual(["Updated README.md"]);
+		).toEqual([
+			"Updated README.md",
+			["The owner answered your question.", "They chose: ui_ prefix"].join(
+				"\n",
+			),
+		]);
 		expect((await readQuestion(second.api, question.id)).state).toMatchObject({
 			kind: "answered",
 			delivered: true,
@@ -420,7 +425,7 @@ test(
 test(
 	"after an answer, a permission the agent then asks for carries the session on with its own call, and the answer is not sent again",
 	async () => {
-		const { api, server, dbPath } = await serve();
+		const { api, server } = await serve();
 		const run = await startRun(
 			api,
 			server.url,
@@ -449,15 +454,11 @@ test(
 		await runIs(api, run.id, "succeeded");
 		expect((await results(api, run.id)).map((part) => part.output)).toEqual([
 			"Updated README.md",
+			["The owner answered your question.", "They chose: object.action"].join(
+				"\n",
+			),
 			"ran echo named (1 time)",
 		]);
-		expect(told(dbPath, { runId: run.id })).toBe(
-			reply(
-				question.id,
-				"The owner answered your question.",
-				"They chose: object.action",
-			),
-		);
 	},
 	timeout,
 );
@@ -477,7 +478,12 @@ test(
 		).toBe(200);
 		await runIs(api, run.id, "succeeded");
 		const outputs = (await results(api, run.id)).map((part) => part.output);
-		expect(outputs[1]).toMatch(/^A subagent cannot ask the owner/);
+		expect(outputs[1], "the main agent has the answer").toBe(
+			["The owner answered your question.", "They chose: object.action"].join(
+				"\n",
+			),
+		);
+		expect(outputs[2]).toMatch(/^A subagent cannot ask the owner/);
 	},
 	timeout,
 );
@@ -542,14 +548,13 @@ test(
 			(part: TranscriptPart) =>
 				part.kind === "tool_result" ? [part.output] : [],
 		);
-		expect(outputs, "the question's call is dropped").toHaveLength(1);
-		expect(told(dbPath, { chatId: chat.id })).toBe(
-			reply(
-				question.id,
-				"The owner answered your question.",
-				"They wrote: Teal",
-			),
+		expect(outputs.at(-1), "the answer is the call's result").toBe(
+			["The owner answered your question.", "They wrote: Teal"].join("\n"),
 		);
+		expect(
+			told(dbPath, { chatId: chat.id }),
+			"the turn resumed with no prompt",
+		).toBe("");
 	},
 	timeout,
 );

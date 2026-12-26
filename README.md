@@ -55,7 +55,7 @@ The server keeps the token in memory only. It never writes it to the database, a
 | `pnpm smoke` | The Playwright browser tests. Playwright runs Vite on port 5273, and each test starts its own server on port 4417 with a fresh database and a local GitHub stub |
 | `pnpm storybook` | Storybook for `libs/ui` on `http://localhost:6006` |
 | `pnpm prototype` | The prototype on `http://localhost:5190` |
-| `pnpm probe:agent-access` | Runs a real agent as one run and one chat against harmless bait files, and fails when the agent reaches a file outside its folders. It needs a Claude login and is not part of CI |
+| `pnpm probe:agent-access` | Runs a real agent as one run and one chat against harmless bait files, and fails when the agent reaches a file outside its folders. A third run stops on two commands and a question and resumes after each, and fails when a call does not run again or Honeypot's tools are gone. It needs a Claude login and is not part of CI |
 | `pnpm design-system` | Rebuilds the generated files in `design-system/` from `libs/ui` and renders every preview. CI fails when the committed files differ from a fresh build |
 
 [Nx](https://nx.dev) runs each project's `package.json` scripts as tasks. The projects are the two apps, `@primepaw/ui`, and `@primepaw/prototype`. Nx caches `typecheck`, `test`, `db:check`, `build`, and `build-storybook`, so a rerun with no file changes replays the stored result. Nx hides the output of a task that passes. Add `--output-style=static` to see it. To run one project's script, use `pnpm nx run <project>:<script>`, such as `pnpm nx run @honeypot/server:test`. [ADR 0002](docs/adr/0002-nx.md) says why.

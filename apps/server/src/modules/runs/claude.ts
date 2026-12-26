@@ -2,13 +2,11 @@ import { cp, mkdir, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import {
-	createSdkMcpServer,
 	type Options,
 	query,
 	type SDKMessage,
 	type SDKResultMessage,
 	type SDKUserMessage,
-	tool,
 } from "@anthropic-ai/claude-agent-sdk";
 import type { McpServerConfig, SkillRef } from "../agents/model.ts";
 import { describeAccess, type FolderAccess } from "./access.ts";
@@ -18,13 +16,13 @@ import {
 	type ChatTurn,
 	type ChatTurnEnd,
 	type PermissionGate,
-	type Resume,
 	type RuntimeAdapter,
 	type Session,
 	type SessionEnd,
 	toolServerName,
 	type WaitingCall,
 } from "./runtime.ts";
+import { serveTools, type ToolServer } from "./tool-server.ts";
 
 const pluginName = "honeypot";
 
@@ -121,6 +119,7 @@ export function createClaudeRuntime(deps: Deps): RuntimeAdapter {
 			const abortController = new AbortController();
 			const abort = () => abortController.abort(signal.reason);
 			signal.addEventListener("abort", abort, { once: true });
+			let tools: ToolServer | undefined;
 			try {
 				signal.throwIfAborted();
 				const plugin = await copySkillsIntoPlugin(
@@ -128,9 +127,11 @@ export function createClaudeRuntime(deps: Deps): RuntimeAdapter {
 					session.scratch,
 					deps.skillsDir,
 				);
+				tools = await serve(session.tools);
 				const { options, access } = runOptions(
 					session,
 					plugin,
+					tools,
 					abortController,
 					deps,
 				);
@@ -152,10 +153,7 @@ export function createClaudeRuntime(deps: Deps): RuntimeAdapter {
 						for (const part of extractSdkParts(message)) {
 							session.onPart?.(part);
 						}
-						if (
-							message.type === "result" &&
-							!droppedCall(message, session.resume)
-						) {
+						if (message.type === "result") {
 							return toEnd(message, sessionId, session.cwd, access);
 						}
 					}
@@ -172,6 +170,7 @@ export function createClaudeRuntime(deps: Deps): RuntimeAdapter {
 					message: error instanceof Error ? error.message : String(error),
 				};
 			} finally {
+				tools?.close();
 				signal.removeEventListener("abort", abort);
 			}
 		},
@@ -182,6 +181,7 @@ export function createClaudeRuntime(deps: Deps): RuntimeAdapter {
 			signal.addEventListener("abort", abort, { once: true });
 			let sessionId = turn.resumeSessionId;
 			let reportedSessionId = turn.resumeSessionId;
+			let tools: ToolServer | undefined;
 			try {
 				signal.throwIfAborted();
 				await mkdir(turn.cwd, { recursive: true });
@@ -191,9 +191,11 @@ export function createClaudeRuntime(deps: Deps): RuntimeAdapter {
 					turn.scratch,
 					deps.skillsDir,
 				);
+				tools = await serve(turn.tools);
 				const { options, access } = chatOptions(
 					turn,
 					plugin,
+					tools,
 					abortController,
 					deps,
 				);
@@ -217,10 +219,7 @@ export function createClaudeRuntime(deps: Deps): RuntimeAdapter {
 						for (const part of extractSdkParts(message)) {
 							turn.onPart?.(part);
 						}
-						if (
-							message.type === "result" &&
-							!droppedCall(message, turn.afterRequest)
-						) {
+						if (message.type === "result") {
 							const end = toEnd(message, sessionId, turn.cwd, access);
 							return end.kind === "waiting" || sessionId === undefined
 								? end
@@ -242,6 +241,7 @@ export function createClaudeRuntime(deps: Deps): RuntimeAdapter {
 					...(sessionId === undefined ? {} : { sessionId }),
 				};
 			} finally {
+				tools?.close();
 				signal.removeEventListener("abort", abort);
 			}
 		},
@@ -251,6 +251,7 @@ export function createClaudeRuntime(deps: Deps): RuntimeAdapter {
 function runOptions(
 	session: Session,
 	plugin: string | undefined,
+	tools: ToolServer | undefined,
 	abortController: AbortController,
 	deps: Deps,
 ): { options: Options; access: FolderAccess } {
@@ -283,17 +284,13 @@ function runOptions(
 		},
 		settingSources: [],
 		strictMcpConfig: true,
-		mcpServers: withTools(profile.mcpServers, session.tools),
+		mcpServers: withTools(profile.mcpServers, tools),
 		plugins: plugin === undefined ? [] : [{ type: "local", path: plugin }],
 		skills: profile.skills.map((ref) => `${pluginName}:${ref}`),
 		permissionMode,
 		disallowedTools,
 		maxTurns: 100,
-		env: agentEnv(
-			session.scratch,
-			session.gitEnv,
-			session.resume?.dropDeferredCall === true,
-		),
+		env: agentEnv(session.scratch, session.gitEnv),
 		abortController,
 	};
 	return { options, access };
@@ -302,6 +299,7 @@ function runOptions(
 function chatOptions(
 	turn: ChatTurn,
 	plugin: string | undefined,
+	tools: ToolServer | undefined,
 	abortController: AbortController,
 	deps: Deps,
 ): { options: Options; access: FolderAccess } {
@@ -331,7 +329,7 @@ function chatOptions(
 		},
 		settingSources: [],
 		strictMcpConfig: true,
-		mcpServers: withTools(turn.mcpServers, turn.tools),
+		mcpServers: withTools(turn.mcpServers, tools),
 		plugins: plugin === undefined ? [] : [{ type: "local", path: plugin }],
 		skills: turn.skills.map((ref) => `${pluginName}:${ref}`),
 		permissionMode,
@@ -341,11 +339,7 @@ function chatOptions(
 			...(repoPath === undefined ? [] : [`Edit(/${repoPath}/**)`]),
 		],
 		maxTurns: 100,
-		env: agentEnv(
-			turn.scratch,
-			turn.gitEnv,
-			turn.afterRequest?.dropDeferredCall === true,
-		),
+		env: agentEnv(turn.scratch, turn.gitEnv),
 		abortController,
 	};
 	return { options, access };
@@ -382,29 +376,27 @@ function promptInput(
 	return { prompt: silent, close };
 }
 
-/** The agent's own MCP servers plus Honeypot's tools as an in-process server, which wins the name `honeypot`. */
+/**
+ * Claude Code connects an in-process SDK MCP server only once it starts on its queue of prompts. A resume makes the
+ * deferred call again before that, and the turn that call ends would reach the model without Honeypot's tools.
+ * So the tools come from a server that Claude Code connects at boot.
+ */
+async function serve(
+	set: AgentToolSet | undefined,
+): Promise<ToolServer | undefined> {
+	return set === undefined || set.tools.length === 0
+		? undefined
+		: await serveTools(set);
+}
+
+/** The agent's own MCP servers plus Honeypot's tools, which win the name `honeypot`. */
 function withTools(
 	mcpServers: Readonly<Record<string, McpServerConfig>>,
-	set: AgentToolSet | undefined,
+	tools: ToolServer | undefined,
 ): NonNullable<Options["mcpServers"]> {
-	if (set === undefined || set.tools.length === 0) return { ...mcpServers };
-	return {
-		...mcpServers,
-		[toolServerName]: createSdkMcpServer({
-			name: toolServerName,
-			instructions: set.instructions,
-			alwaysLoad: true,
-			tools: set.tools.map((entry) =>
-				tool(entry.name, entry.description, entry.input, async (input) => {
-					const result = await entry.call(input);
-					return {
-						content: [{ type: "text", text: result.output }],
-						isError: result.isError,
-					};
-				}),
-			),
-		}),
-	};
+	return tools === undefined
+		? { ...mcpServers }
+		: { ...mcpServers, [toolServerName]: tools.config };
 }
 
 /**
@@ -517,19 +509,14 @@ function confine(
 	};
 }
 
-/**
- * Claude Code checks a deferred call's tool before the in-process Honeypot tools connect, so it cannot make a
- * Honeypot tool's call again. A resume that answers one drops the call instead, and only that resume, so a
- * permission resume still makes its call again.
- */
 function agentEnv(
 	scratch: string,
 	extra: Readonly<Record<string, string>>,
-	dropDeferredCall: boolean,
 ): Record<string, string | undefined> {
 	const {
 		GITHUB_TOKEN: _github,
 		GH_TOKEN: _gh,
+		// A resume must make its waiting call again, never drop it.
 		CLAUDE_CODE_DROP_UNAVAILABLE_DEFERRED_TOOL: _drop,
 		...inherited
 	} = process.env;
@@ -538,9 +525,6 @@ function agentEnv(
 		...inherited,
 		...extra,
 		...(config === undefined ? {} : { CLAUDE_CONFIG_DIR: config }),
-		...(dropDeferredCall
-			? { CLAUDE_CODE_DROP_UNAVAILABLE_DEFERRED_TOOL: "1" }
-			: {}),
 		CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
 	};
 }
@@ -592,20 +576,6 @@ function briefing(session: Session): string {
 		`# This run\n\nWork only in ${cwd}, on the branch ${branch}. You may commit as you go. When you finish, Honeypot commits whatever you leave uncommitted. Do not push, and do not switch branches.`,
 	);
 	return sections.filter((section) => section !== "").join("\n\n");
-}
-
-/**
- * The result Claude Code ends a turn with when it drops a deferred call. It then reads the resume's prompt
- * as the next turn, so the session goes on.
- */
-function droppedCall(
-	result: SDKResultMessage,
-	resume: Pick<Resume, "dropDeferredCall"> | undefined,
-): boolean {
-	return (
-		resume?.dropDeferredCall === true &&
-		result.terminal_reason === "tool_deferred_unavailable"
-	);
 }
 
 function toEnd(

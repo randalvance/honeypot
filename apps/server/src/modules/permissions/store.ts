@@ -64,13 +64,8 @@ export interface GateScope {
 export type Unsettled =
 	/** Asked and not answered. The chat or run keeps waiting. */
 	| { readonly kind: "waiting" }
-	/** Answered, and the agent has not been told. Carrying on tells it with `prompt`, and applies a permission answer once. */
-	/** `dropsCall` says the prompt stands in for the waiting call's result, so the call is dropped. */
-	| {
-			readonly kind: "answered";
-			readonly prompt: string;
-			readonly dropsCall: boolean;
-	  }
+	/** Answered, and the agent has not been told. Carrying on tells it with `prompt` when there is one, and applies a permission answer once. A question's answer has no prompt: it is the result of the call made again. */
+	| { readonly kind: "answered"; readonly prompt?: string }
 	/** Allowed, and Honeypot stopped while the action ran. Nobody knows whether it finished. */
 	| { readonly kind: "unknown"; readonly request: PermissionRequest };
 
@@ -874,7 +869,6 @@ export function createPermissions(deps: {
 					return {
 						kind: "answered",
 						prompt: afterRestart(toRequest(row)),
-						dropsCall: false,
 					};
 			}
 			return question;

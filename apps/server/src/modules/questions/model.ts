@@ -153,11 +153,3 @@ export function resultText(
 
 export const cancelledText =
 	"The owner cancelled this question without answering, and no answer is coming. Do not ask it again. Carry on with your best judgment and say in your final message what you assumed, or stop and say why if you cannot go on without an answer.";
-
-/** The prompt that resumes the session in place of the dropped call's result. */
-export function answerPrompt(
-	id: QuestionId,
-	state: Extract<QuestionState, { kind: "answered" | "cancelled" }>,
-): string {
-	return `[Honeypot] The reply to your ${askToolName} question ${id}. It takes the place of that call's result, so do not make the call again.\n\n${resultText(state)}`;
-}

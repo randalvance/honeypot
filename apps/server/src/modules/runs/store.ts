@@ -640,12 +640,7 @@ export function createRuns(deps: {
 			return { value: changes > 0, events: changes > 0 ? changed(id) : [] };
 		});
 		if (!resumed) return;
-		launch(get(id), {
-			sessionId: claudeSessionId,
-			...(unsettled?.kind === "answered" && unsettled.dropsCall
-				? { prompt: unsettled.prompt, dropDeferredCall: true }
-				: {}),
-		});
+		launch(get(id), { sessionId: claudeSessionId });
 	};
 
 	return {
@@ -822,8 +817,9 @@ export function createRuns(deps: {
 				if (unsettled?.kind === "answered" && row.claudeSessionId !== null) {
 					launch(toRunOf(db.read, row), {
 						sessionId: row.claudeSessionId,
-						prompt: unsettled.prompt,
-						dropDeferredCall: unsettled.dropsCall,
+						...(unsettled.prompt === undefined
+							? {}
+							: { prompt: unsettled.prompt }),
 					});
 					continue;
 				}
