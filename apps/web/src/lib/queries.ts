@@ -109,6 +109,13 @@ export const factoryKeys = {
 	inbox: ["factories", "inbox"] as const,
 };
 
+export const questionKeys = {
+	all: ["questions"] as const,
+	waiting: ["questions", "waiting"] as const,
+	ofChat: (id: ChatId) => ["questions", "chat", id] as const,
+	ofRun: (id: RunId) => ["questions", "run", id] as const,
+};
+
 export const permissionKeys = {
 	all: ["permissions"] as const,
 	subject: (subject: PermissionSubject) =>
@@ -412,6 +419,36 @@ export const permissionQueries = {
 		}),
 };
 
+export const questionQueries = {
+	/** Every question nobody answered yet, oldest first. */
+	waiting: () =>
+		queryOptions({
+			queryKey: questionKeys.waiting,
+			queryFn: async () =>
+				(
+					await unwrap(
+						client.api.questions.$get({ query: { waiting: "true" } }),
+					)
+				).questions,
+		}),
+	/** A chat's questions, newest first. */
+	ofChat: (chatId: ChatId) =>
+		queryOptions({
+			queryKey: questionKeys.ofChat(chatId),
+			queryFn: async () =>
+				(await unwrap(client.api.questions.$get({ query: { chatId } })))
+					.questions,
+		}),
+	/** A run's questions, newest first. */
+	ofRun: (runId: RunId) =>
+		queryOptions({
+			queryKey: questionKeys.ofRun(runId),
+			queryFn: async () =>
+				(await unwrap(client.api.questions.$get({ query: { runId } })))
+					.questions,
+		}),
+};
+
 export const staleAfter: {
 	[T in ServerEventType]: (event: EventOf<T>) => QueryKey[];
 } = {
@@ -474,6 +511,7 @@ export const staleAfter: {
 		permissionKeys.requests,
 		permissionKeys.decisions,
 	],
+	"question.changed": () => [questionKeys.all],
 };
 
 function staleFor(event: StoredEvent): QueryKey[] {

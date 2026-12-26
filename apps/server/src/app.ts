@@ -28,6 +28,8 @@ import { projectsRoute, repoSourcesRoute } from "./modules/projects/routes.ts";
 import type { Projects } from "./modules/projects/store.ts";
 import { pullRequestsRoute } from "./modules/pull-requests/routes.ts";
 import type { PullRequests } from "./modules/pull-requests/store.ts";
+import { questionsRoute } from "./modules/questions/routes.ts";
+import type { QuestionsStore } from "./modules/questions/store.ts";
 import { runsRoute } from "./modules/runs/routes.ts";
 import type { Runs } from "./modules/runs/store.ts";
 import { workflowsRoute } from "./modules/workflows/routes.ts";
@@ -42,6 +44,7 @@ export function createApp(
 	chats: Chats,
 	boards: Boards,
 	permissions: PermissionsStore,
+	questions: QuestionsStore,
 	factories: Factories,
 	pullRequests: PullRequests,
 	workflows: Workflows,
@@ -67,6 +70,7 @@ export function createApp(
 		.route("/boards", boardsRoute(boards))
 		.route("/tasks", tasksRoute(boards))
 		.route("/permissions", permissionsRoute(permissions))
+		.route("/questions", questionsRoute(questions))
 		.route("/factories", factoriesRoute(factories))
 		.route("/pull-requests", pullRequestsRoute(pullRequests))
 		.route("/workflows", workflowsRoute(workflows));

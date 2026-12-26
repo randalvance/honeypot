@@ -8,6 +8,7 @@ import {
 	PermissionSubject,
 } from "./modules/permissions/model.ts";
 import { ProjectId } from "./modules/projects/model.ts";
+import { QuestionId } from "./modules/questions/model.ts";
 import { RunId, TranscriptPart } from "./modules/runs/model.ts";
 import { End, Outcome, StepId } from "./modules/workflows/model.ts";
 
@@ -77,6 +78,13 @@ export const ServerEvent = z.discriminatedUnion("type", [
 	z.object({
 		type: z.literal("permission.request.changed"),
 		requestId: PermissionRequestId,
+		chatId: ChatId.optional(),
+		runId: RunId.optional(),
+	}),
+	/** An agent of the chat or the run asked a question, the owner answered or cancelled it, it was withdrawn, or its answer reached the agent. */
+	z.object({
+		type: z.literal("question.changed"),
+		questionId: QuestionId,
 		chatId: ChatId.optional(),
 		runId: RunId.optional(),
 	}),

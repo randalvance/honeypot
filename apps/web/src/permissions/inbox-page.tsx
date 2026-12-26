@@ -1,4 +1,8 @@
-import type { InboxFactoryTask, PermissionRequest } from "@honeypot/server/api";
+import type {
+	InboxFactoryTask,
+	PermissionRequest,
+	Question,
+} from "@honeypot/server/api";
 import {
 	BranchRef,
 	Button,
@@ -20,26 +24,34 @@ import {
 	type DecisionFilter,
 	factoryQueries,
 	permissionQueries,
+	questionQueries,
 } from "@/lib/queries";
 import { useConflictNotice } from "@/permissions/conflict-notice";
 import { DecisionList } from "@/permissions/decision-list";
 import { RequestCard } from "@/permissions/request-card";
 import { FormError } from "@/projects/form-error";
+import { QuestionCard } from "@/questions/question-card";
 
-/** What needs the owner: requests nobody answered yet, blocked factory tasks, pull requests from the factory to review, and factory tasks that finished. */
+/** What needs the owner: questions and requests nobody answered yet, blocked factory tasks, pull requests from the factory to review, and factory tasks that finished. */
 export function InboxPage() {
 	const waiting = useQuery(permissionQueries.waiting());
+	const asked = useQuery(questionQueries.waiting());
 	const factories = useQuery(factoryQueries.inbox());
 	const requests = (waiting.data ?? []) as PermissionRequest[];
+	const questions = (asked.data ?? []) as Question[];
 	const blocked = factories.data?.blocked ?? [];
 	const finished = factories.data?.finished ?? [];
 	const pullRequests = factories.data?.pullRequests ?? [];
 	const { notice, onConflict } = useConflictNotice();
 	const [tab, setTab] = useState("needs");
-	const loaded = waiting.data !== undefined && factories.data !== undefined;
+	const loaded =
+		waiting.data !== undefined &&
+		asked.data !== undefined &&
+		factories.data !== undefined;
 	const nothing =
 		loaded &&
 		requests.length === 0 &&
+		questions.length === 0 &&
 		blocked.length === 0 &&
 		pullRequests.length === 0;
 	return (
@@ -54,12 +66,13 @@ export function InboxPage() {
 				</Link>
 			</div>
 			{notice}
-			<FormError error={waiting.error ?? factories.error} />
+			<FormError error={waiting.error ?? asked.error ?? factories.error} />
 			{nothing && (
 				<div className="rounded-xl border border-dashed p-6 text-center">
 					<p className="text-sm font-medium">Nothing needs you</p>
 					<p className="mt-1 text-sm text-muted-foreground">
-						No requests, blocked factory tasks, or pull requests are waiting.
+						No questions, requests, blocked factory tasks, or pull requests are
+						waiting.
 					</p>
 					<Link
 						to="/factory"
@@ -72,7 +85,7 @@ export function InboxPage() {
 			<Tabs value={tab} onValueChange={setTab}>
 				<TabsList>
 					<TabsTrigger value="needs">
-						Needs your answer <Count n={requests.length} />
+						Needs your answer <Count n={questions.length + requests.length} />
 					</TabsTrigger>
 					<TabsTrigger value="blocked">
 						Blocked <Count n={blocked.length} />
@@ -86,14 +99,28 @@ export function InboxPage() {
 				</TabsList>
 				<TabsContent value="needs" className="flex flex-col gap-4 pt-2">
 					<p className="text-sm text-muted-foreground">
-						Agents that stopped to ask. Each one waits until you answer, and
-						waiting never turns into Allow. An Allow here is sent after five
-						seconds, so you can undo it. A Deny is sent at once.
+						Agents that stopped to ask you something or to ask before an action.
+						Each one waits until you answer, and waiting never turns into Allow.
+						An Allow here is sent after five seconds, so you can undo it. A Deny
+						is sent at once.
 					</p>
-					{waiting.data && requests.length === 0 && (
+					{loaded && requests.length === 0 && questions.length === 0 && (
 						<p className="text-sm text-muted-foreground">
 							Nothing is waiting for you.
 						</p>
+					)}
+					{questions.length > 0 && (
+						<ul aria-label="Waiting questions" className="flex flex-col gap-4">
+							{questions.map((question) => (
+								<li key={question.id}>
+									<QuestionCard
+										question={question}
+										showOwner
+										onConflict={onConflict}
+									/>
+								</li>
+							))}
+						</ul>
 					)}
 					<ul aria-label="Waiting requests" className="flex flex-col gap-4">
 						{requests.map((request, index) => (

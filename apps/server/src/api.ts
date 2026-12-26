@@ -100,6 +100,14 @@ export type {
 	PullRequestStep,
 } from "./modules/pull-requests/model.ts";
 export type {
+	AnswerQuestion,
+	Question,
+	QuestionAnswer,
+	QuestionId,
+	QuestionOption,
+	QuestionState,
+} from "./modules/questions/model.ts";
+export type {
 	Handoff,
 	NewRun,
 	Run,

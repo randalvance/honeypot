@@ -47,7 +47,8 @@ This page defines the words Honeypot uses and the data shape behind each one. Co
 | Permission request | One tool call that stopped to ask its owner. It waits until it is answered or withdrawn, however long that takes. |
 | Answer | What a person decides on a request: allow once, always allow with a rule, deny, deny with a note, or stop the task. |
 | Permission decision | One line of history: an action that was allowed, denied, or cancelled, and who or what decided. |
-| Inbox | What needs the owner: every request that waits for an answer, every blocked factory task, every pull request from the factory that waits on a person, and the newest finished factory tasks. |
+| Question | Something an agent asks the owner through Honeypot's `ask_owner` tool: one question, with optional options of which it may recommend one, and whether the owner may write an answer. The agent's chat or run waits until the owner answers or cancels it, however long that takes, and the answer comes back to the agent in the prompt that carries its session on. |
+| Inbox | What needs the owner: every question and request that waits for an answer, every blocked factory task, every pull request from the factory that waits on a person, and the newest finished factory tasks. |
 | Handoff | A recorded transition inside a run: the step visit ended with an outcome, and the run moved to the next step or ended. It carries the outcome's note and the change so far to the next agent. |
 | Board | A named kanban view of the tasks of one or more projects, with one column for each task status. Its status labels decide each task's column. A project can be on several boards. |
 | Factory | One board's automation, with an on/off switch. While it is on, pickup starts a run for each eligible task of the board, up to its run limit. A board has at most one factory. |
@@ -89,6 +90,7 @@ type PlaybookId = Brand<string, "PlaybookId">;
 type TaskId = Brand<string, "TaskId">;
 type PermissionRuleId = Brand<string, "PermissionRuleId">;
 type PermissionRequestId = Brand<string, "PermissionRequestId">;
+type QuestionId = Brand<string, "QuestionId">;
 type BoardId = Brand<string, "BoardId">;
 type FactoryId = Brand<string, "FactoryId">;
 type RunId = Brand<string, "RunId">;
@@ -475,6 +477,40 @@ interface PermissionDecision {
 	waitedMs?: number;
 }
 
+interface QuestionOption {
+	label: string;
+	description?: string;
+	/** At most one option of a question. */
+	recommended?: boolean;
+}
+
+/** `delivered`: the agent has the answer or the cancellation, in the prompt that carries it on. */
+type QuestionState =
+	| { kind: "waiting" }
+	| { kind: "answered"; answer: { option?: string; text?: string }; at: string; delivered: boolean }
+	| { kind: "cancelled"; at: string; delivered: boolean }
+	| { kind: "withdrawn"; reason: string; at: string };
+
+interface Question {
+	id: QuestionId;
+	agentName: string;
+	owner: RequestOwner;
+	ownerLabel: string;
+	projectId?: ProjectId;
+	callId: string;
+	/** The agent's words. Shown as text, never as markup. */
+	text: string;
+	context?: string;
+	options: QuestionOption[];
+	/** Always true for a question with no options. */
+	allowText: boolean;
+	state: QuestionState;
+	createdAt: string;
+}
+
+/** The owner's answer: an option, written text, or both. Text only when the question allows it. */
+type AnswerQuestion = { option?: string; text?: string };
+
 /** The folders one run or one chat turn may touch. A runtime adapter enforces it. */
 interface FolderAccess {
 	write: string[];
@@ -575,6 +611,11 @@ A `SkillRef` is the name of a folder directly under the skills library. `mcpServ
 - When the server stops while an allowed action runs, its run or chat fails and says that nobody knows whether the action finished. Honeypot does not run it again.
 - A new rule answers its subject's waiting requests that it covers. A level moved to Deny denies the ones it covers, and a level moved to Allow leaves them waiting.
 - A risky action offers no rule to save.
+- An agent asks a question only through the `ask_owner` tool, in a run or in a chat. It skips the levels and rules: it always waits for the owner, and nothing answers it but the owner, through the API. A subagent cannot ask.
+- A question waits until the owner answers or cancels it, or its chat or run stops, which withdraws it. It never times out, and a restart leaves it waiting.
+- The first answer or cancel wins. A later one, or one for a question that no longer waits, fails with a conflict error. An option must be one of the question's, and written text needs a question that allows it.
+- An answer reaches the agent once, in a fixed Honeypot prompt that names the question and carries the session on in place of the `ask_owner` call's result. The prompt holds only the owner's answer, or words that say no answer is coming after a cancel.
+- A chat or run waits on one request or question at a time. A run that waits on a question is `waiting`, and a factory shows its task as waiting on you.
 - Deleting an agent drops its levels and rules. Its requests and decisions stay.
 - Honeypot reads a local repo's origin when the repo is added and at the start of every issue sync of a board that links its project. The read asks Git for the folder's remotes. It runs no hook, contacts no remote, and writes nothing to the folder.
 - A board links at least one project, and each project at most once. A project may be on a board when none of its repos names a GitHub repo, and nothing syncs from it. The board says why for each local repo.

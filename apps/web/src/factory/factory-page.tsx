@@ -736,9 +736,9 @@ function TaskEnd({
 								{working?.name} is waiting on you{at}
 							</h3>
 							<p className="text-xs text-muted-foreground">
-								It asked before an action, and holds this factory's slot until
-								you answer above. Stop task cancels the run and takes the task
-								out of the factory.
+								It asked you something, and holds this factory's slot until you
+								answer above. Stop task cancels the run and takes the task out
+								of the factory.
 							</p>
 						</div>
 					</div>

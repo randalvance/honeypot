@@ -7,6 +7,7 @@ import type {
 	ChatStatus,
 	PermissionRequest,
 	ProjectId,
+	Question,
 	RepoKey,
 } from "@honeypot/server/api";
 import {
@@ -48,12 +49,14 @@ import {
 	chatQueries,
 	permissionQueries,
 	projectQueries,
+	questionQueries,
 } from "@/lib/queries";
 import { useConflictNotice } from "@/permissions/conflict-notice";
 import { RequestCard } from "@/permissions/request-card";
 import { decisionNotes } from "@/permissions/words";
 import { FormError } from "@/projects/form-error";
 import { repoKey } from "@/projects/repos";
+import { QuestionCard } from "@/questions/question-card";
 
 const chatStatusLabel: Record<ChatStatus, string> = {
 	idle: "Idle",
@@ -317,6 +320,7 @@ function ChatThreadView({ chatId }: { chatId: ChatId }) {
 	const queryClient = useQueryClient();
 	const detail = useQuery(chatQueries.detail(chatId));
 	const requests = useQuery(permissionQueries.ofChat(chatId));
+	const questions = useQuery(questionQueries.ofChat(chatId));
 	const { notice, onConflict } = useConflictNotice();
 	const decisions = useQuery(
 		permissionQueries.decisions({ chatId, limit: 200 }),
@@ -359,6 +363,9 @@ function ChatThreadView({ chatId }: { chatId: ChatId }) {
 	const waiting = (requests.data as PermissionRequest[] | undefined)?.find(
 		(request) => request.state.kind === "waiting",
 	);
+	const question = (questions.data as Question[] | undefined)?.find(
+		(entry) => entry.state.kind === "waiting",
+	);
 	const notes = decisionNotes(decisions.data ?? []);
 
 	return (
@@ -399,6 +406,13 @@ function ChatThreadView({ chatId }: { chatId: ChatId }) {
 							key={waiting.id}
 							request={waiting}
 							shortcut
+							onConflict={onConflict}
+						/>
+					)}
+					{question && (
+						<QuestionCard
+							key={question.id}
+							question={question}
 							onConflict={onConflict}
 						/>
 					)}

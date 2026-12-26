@@ -2,7 +2,7 @@ import type { StreamStatus } from "@honeypot/server/events";
 import { Badge, Button } from "@primepaw/ui";
 import { useQuery } from "@tanstack/react-query";
 import { NavLink, Outlet } from "react-router";
-import { permissionQueries } from "@/lib/queries";
+import { permissionQueries, questionQueries } from "@/lib/queries";
 import { useStreamStatus } from "@/lib/server-events";
 import { sections } from "@/sections";
 
@@ -14,7 +14,9 @@ const statusLabel: Record<StreamStatus, string> = {
 
 export function Shell() {
 	const status = useStreamStatus();
-	const waiting = useQuery(permissionQueries.waiting()).data?.length ?? 0;
+	const requests = useQuery(permissionQueries.waiting()).data?.length ?? 0;
+	const questions = useQuery(questionQueries.waiting()).data?.length ?? 0;
+	const waiting = requests + questions;
 	return (
 		<div className="flex min-h-svh">
 			<aside className="flex w-56 flex-col gap-4 border-r p-3">

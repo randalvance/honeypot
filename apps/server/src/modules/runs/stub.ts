@@ -16,6 +16,7 @@ import {
 	agentToolName,
 	type ChatTurnEnd,
 	type PermissionGate,
+	type Resume,
 	type RuntimeAdapter,
 	type SessionEnd,
 	type WaitingCall,
@@ -67,6 +68,8 @@ interface Stage {
  * `bash <command>`, `edit <path> <text>`, `read <path>`, `fetch <url>`, `mcp <server> <tool> <json>`, `tool <name> <json>` for a Honeypot tool,
  * and `subagent bash <command>` for a call from a subagent. `bash hold <name>` is a command that runs until `<gateDir>/<id>-<name>.held` is deleted. `bash drift <command>` is a command the session makes with another input when it makes it again after a restart.
  * A session that the check stops ends `waiting` and resumes from its scratch folder. While `<gateDir>/<id>.resume.held` exists, a resume waits before its first call.
+ * A resume with a prompt appends it to `stub-prompts.log` in the scratch folder. It makes the waiting call again under a new id, or drops it when the resume says to.
+ * Like Claude Code, a resume with no prompt fails when the waiting call is a Honeypot tool's.
  * A brief `fail: <message>` ends the session failed after its calls.
  * In a run that follows a workflow, a line `@<step> <call>` is a call of that step's visits only, and `@<step>#<n> <call>` of its nth visit only.
  * A session that offers report_outcome and whose script does not call it reports the first outcome its step offers, as its last call.
@@ -199,6 +202,12 @@ export function createStubRuntime(config: {
 		),
 	];
 
+	const told = async (stage: Stage, prompt: string | undefined) => {
+		if (prompt === undefined) return;
+		await mkdir(stage.scratch, { recursive: true });
+		await appendFile(join(stage.scratch, "stub-prompts.log"), `${prompt}\n`);
+	};
+
 	const cursorFile = (stage: Stage) => join(stage.scratch, "stub-session.json");
 	const save = async (stage: Stage, cursor: Cursor) => {
 		await mkdir(stage.scratch, { recursive: true });
@@ -209,15 +218,39 @@ export function createStubRuntime(config: {
 
 	/**
 	 * Makes the script's calls from the cursor on. `remake` is how a real agent carries on after a restart:
-	 * it makes the waiting call again under a new id.
+	 * it makes the waiting call again under a new id. A resume with `dropDeferredCall` skips the waiting call.
 	 */
 	const play = async (
 		stage: Stage,
 		plan: Step[],
 		start: Cursor,
-		remake: boolean,
+		resume: Pick<Resume, "prompt" | "dropDeferredCall"> | undefined,
 	): Promise<WaitingCall | undefined> => {
 		let cursor = start;
+		let remake = resume?.prompt !== undefined;
+		const waiting = plan[cursor.next];
+		if (
+			resume !== undefined &&
+			waiting !== undefined &&
+			cursor.waitingCallId !== undefined
+		) {
+			if (resume.dropDeferredCall === true) {
+				cursor = {
+					script: cursor.script,
+					next: cursor.next + 1,
+					calls: cursor.calls,
+				};
+				await save(stage, cursor);
+				remake = false;
+			} else if (
+				!remake &&
+				waiting.tool.startsWith(agentToolName({ name: "" }))
+			) {
+				throw new Error(
+					`${waiting.tool} isn't available, so its deferred call didn't run.`,
+				);
+			}
+		}
 		for (let index = cursor.next; index < plan.length; index++) {
 			const planned = plan[index] as Step;
 			const step = remake ? (planned.remade ?? planned) : planned;
@@ -296,6 +329,7 @@ export function createStubRuntime(config: {
 					await hold(`${stage.id}.resume.held`, signal, false);
 					cursor = await load(stage);
 					brief = cursor.script;
+					await told(stage, session.resume.prompt);
 				}
 				const editReadme: Step = {
 					tool: "Edit",
@@ -322,12 +356,7 @@ export function createStubRuntime(config: {
 						),
 					);
 				}
-				const waiting = await play(
-					stage,
-					plan,
-					cursor,
-					session.resume?.prompt !== undefined,
-				);
+				const waiting = await play(stage, plan, cursor, session.resume);
 				if (waiting) return { kind: "waiting", sessionId, call: waiting };
 				if (config.gateDir !== undefined && (session.step?.visit ?? 0) === 0) {
 					await hold(`${session.runId}.held`, signal, true);
@@ -369,6 +398,7 @@ export function createStubRuntime(config: {
 					await hold(`${stage.id}.resume.held`, signal, false);
 					cursor = await load(stage);
 					prompt = cursor.script;
+					await told(stage, turn.afterRequest?.prompt);
 				} else {
 					turn.onPart?.({
 						kind: "reasoning",
@@ -399,7 +429,7 @@ export function createStubRuntime(config: {
 					stage,
 					steps(prompt, stage, [look]),
 					cursor,
-					turn.afterRequest?.prompt !== undefined,
+					turn.afterRequest,
 				);
 				if (waiting) return { kind: "waiting", sessionId, call: waiting };
 				if (config.gateDir !== undefined) {

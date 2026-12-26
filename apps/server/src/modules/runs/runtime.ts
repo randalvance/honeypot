@@ -45,6 +45,18 @@ export interface AgentToolSet {
 	readonly tools: readonly AgentTool[];
 }
 
+/** One set of the tool sets of a session, with their instructions one after another. */
+export function joinTools(
+	...sets: (AgentToolSet | undefined)[]
+): AgentToolSet | undefined {
+	const present = sets.filter((set) => set !== undefined);
+	if (present.length === 0) return undefined;
+	return {
+		instructions: present.map((set) => set.instructions).join("\n\n"),
+		tools: present.flatMap((set) => set.tools),
+	};
+}
+
 /** The MCP server name the tools appear under, so an agent calls `mcp__honeypot__<name>`. */
 export const toolServerName = "honeypot";
 
@@ -122,10 +134,12 @@ export interface WaitingCall {
 /**
  * How a session picks up after it stopped to ask. Without `prompt` the runtime makes the waiting call
  * again under the same id. With `prompt`, after a restart, the agent reads it and makes the call itself.
+ * With `dropDeferredCall` as well, the runtime drops the waiting call and the prompt stands in for its result.
  */
 export interface Resume {
 	readonly sessionId: string;
 	readonly prompt?: string;
+	readonly dropDeferredCall?: boolean;
 }
 
 /** Everything one agent needs to work one brief. The runs store builds it, so an adapter never reads the database. */
@@ -187,7 +201,7 @@ export interface ChatTurn {
 	/** The person's message. Unset when the turn carries on from a request. */
 	readonly prompt?: string;
 	/** Set when the turn carries on from a request, with what the agent is told after a restart. */
-	readonly afterRequest?: Pick<Resume, "prompt">;
+	readonly afterRequest?: Pick<Resume, "prompt" | "dropDeferredCall">;
 	readonly tools?: AgentToolSet;
 	readonly permissions: PermissionGate;
 	readonly onSessionId?: (sessionId: string) => void;

@@ -1,5 +1,6 @@
 import type {
 	PermissionRequest,
+	Question,
 	Run,
 	RunStep,
 	StoredTranscriptPart,
@@ -9,13 +10,19 @@ import { AgentAvatar, Shimmer } from "@primepaw/ui";
 import { useQuery } from "@tanstack/react-query";
 import { TranscriptParts } from "@/components/transcript-parts";
 import { outcomeWord, stepName } from "@/factory/step-track";
-import { permissionQueries, runQueries, workflowQueries } from "@/lib/queries";
+import {
+	permissionQueries,
+	questionQueries,
+	runQueries,
+	workflowQueries,
+} from "@/lib/queries";
 import { useConflictNotice } from "@/permissions/conflict-notice";
 import { RequestCard } from "@/permissions/request-card";
 import { decisionNotes } from "@/permissions/words";
 import { FormError } from "@/projects/form-error";
+import { QuestionCard } from "@/questions/question-card";
 
-/** A run's transcript as it streams, one section per step visit for a run that follows a workflow, and the request it waits on with its answer buttons. */
+/** A run's transcript as it streams, one section per step visit for a run that follows a workflow, and the request or question it waits on with its answer buttons. */
 export function RunTranscript({
 	run,
 	workflow: given,
@@ -34,6 +41,7 @@ export function RunTranscript({
 	});
 	const workflow = given ?? read.data;
 	const requests = useQuery(permissionQueries.ofRun(run.id));
+	const questions = useQuery(questionQueries.ofRun(run.id));
 	const decisions = useQuery(
 		permissionQueries.decisions({ runId: run.id, limit: 200 }),
 	);
@@ -42,6 +50,9 @@ export function RunTranscript({
 	const isRunning = run.state.kind === "running" || isWaiting;
 	const waiting = (requests.data as PermissionRequest[] | undefined)?.find(
 		(request) => request.state.kind === "waiting",
+	);
+	const question = (questions.data as Question[] | undefined)?.find(
+		(entry) => entry.state.kind === "waiting",
 	);
 	const notes = decisionNotes(decisions.data ?? []);
 	const stored = parts.data ?? [];
@@ -86,6 +97,14 @@ export function RunTranscript({
 					key={waiting.id}
 					request={waiting}
 					shortcut
+					onConflict={onConflict}
+					{...(onStop === undefined ? {} : { onStop })}
+				/>
+			)}
+			{question && (
+				<QuestionCard
+					key={question.id}
+					question={question}
 					onConflict={onConflict}
 					{...(onStop === undefined ? {} : { onStop })}
 				/>

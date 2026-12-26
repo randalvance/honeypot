@@ -6,6 +6,7 @@ import { ApiError, notFound } from "../../http.ts";
 import type { Agents } from "../agents/store.ts";
 import type { ChatId } from "../chat/model.ts";
 import type { ProjectId } from "../projects/model.ts";
+import { askToolCall, type QuestionsStore } from "../questions/store.ts";
 import { checkFileTool } from "../runs/access.ts";
 import type { RunId } from "../runs/model.ts";
 import type { GateCall, GateVerdict, PermissionGate } from "../runs/runtime.ts";
@@ -15,6 +16,7 @@ import {
 	type ActionScope,
 	type AgentAction,
 	type Answer,
+	afterRestart,
 	baseKinds,
 	boardKind,
 	type DecidedBy,
@@ -58,12 +60,17 @@ export interface GateScope {
 	readonly projectId?: ProjectId;
 }
 
-/** What a chat or run that the server found on start still owes its request. */
+/** What a chat or run that the server found on start still owes its request or question. */
 export type Unsettled =
 	/** Asked and not answered. The chat or run keeps waiting. */
-	| { readonly kind: "waiting"; readonly request: PermissionRequest }
-	/** Answered, and the agent has not been told. Carrying on applies the answer once. */
-	| { readonly kind: "answered"; readonly request: PermissionRequest }
+	| { readonly kind: "waiting" }
+	/** Answered, and the agent has not been told. Carrying on tells it with `prompt`, and applies a permission answer once. */
+	/** `dropsCall` says the prompt stands in for the waiting call's result, so the call is dropped. */
+	| {
+			readonly kind: "answered";
+			readonly prompt: string;
+			readonly dropsCall: boolean;
+	  }
 	/** Allowed, and Honeypot stopped while the action ran. Nobody knows whether it finished. */
 	| { readonly kind: "unknown"; readonly request: PermissionRequest };
 
@@ -110,19 +117,19 @@ export interface PermissionsStore {
 
 	/** The check every tool call of one chat turn or run passes through. */
 	gate(scope: GateScope): PermissionGate;
-	/** Stores the request for a call the session stopped on. */
-	ask(scope: GateScope, call: Omit<GateCall, "subagent">): PermissionRequest;
+	/** Stores the request, or the question for an `ask_owner` call, that the session stopped on. */
+	ask(scope: GateScope, call: Omit<GateCall, "subagent">): void;
 	/** The tool call's result arrived. */
 	finished(owner: RequestOwner, callId: string): void;
-	/** Withdraws the owner's waiting request, and voids an answer the agent never got. */
+	/** Withdraws the owner's waiting request or question, and voids an answer the agent never got. */
 	withdraw(owner: RequestOwner, reason: string): void;
 	/** A turn ended: an approval the agent did not use is void. */
 	endTurn(owner: RequestOwner): void;
-	/** What the owner's newest request still needs, if anything. */
+	/** What the owner's newest request or question still needs, if anything. */
 	unsettled(owner: RequestOwner): Unsettled | undefined;
 	/** Marks an action that was running when Honeypot stopped as unknown. */
 	lostTrack(id: PermissionRequestId): void;
-	/** Who carries a chat or run on after an answer, and who stops it. Set once, by the server. */
+	/** Who carries a chat or run on after an answer to a request or a question, and who stops it. Set once, by the server. */
 	attach(owners: OwnerHooks): void;
 }
 
@@ -137,8 +144,9 @@ type RequestRow = typeof permissionRequests.$inferSelect;
 export function createPermissions(deps: {
 	readonly db: Database;
 	readonly agents: Agents;
+	readonly questions: QuestionsStore;
 }): PermissionsStore {
-	const { db, agents } = deps;
+	const { db, agents, questions } = deps;
 	let hooks: OwnerHooks | undefined;
 
 	const levelTable = (read: Reader, subject: PermissionSubject): LevelTable =>
@@ -745,10 +753,21 @@ export function createPermissions(deps: {
 		},
 
 		gate(scope) {
-			return { check: (call) => decide(scope, call) };
+			return {
+				check: (call) =>
+					call.tool === askToolCall
+						? questions.check(scope, call)
+						: decide(scope, call),
+			};
 		},
 
 		ask(scope, call) {
+			// The session got this far, so it read the prompt that carried an answer.
+			questions.endTurn(scope.owner);
+			if (call.tool === askToolCall) {
+				questions.ask(scope, call);
+				return;
+			}
 			const id = PermissionRequestId.parse(randomUUID());
 			const read = readCall(call.tool, call.input, {
 				cwd: call.cwd,
@@ -783,11 +802,6 @@ export function createPermissions(deps: {
 				tx.insert(permissionRequests).values(row).run();
 				return { value: undefined, events: [requestChanged(row)] };
 			});
-			const row = ownerRows(db.read, scope.owner).find(
-				(candidate) => candidate.callId === call.callId,
-			);
-			if (!row) throw new Error(`request for ${call.callId} was not saved`);
-			return toRequest(row);
 		},
 
 		finished(owner, callId) {
@@ -806,6 +820,7 @@ export function createPermissions(deps: {
 		},
 
 		withdraw(owner, reason) {
+			questions.withdraw(owner, reason);
 			db.commit((tx) => {
 				const at = new Date().toISOString();
 				const events: ServerEvent[] = [];
@@ -825,6 +840,7 @@ export function createPermissions(deps: {
 		},
 
 		endTurn(owner) {
+			questions.endTurn(owner);
 			db.commit((tx) => {
 				const events: ServerEvent[] = [];
 				for (const row of ownerRows(tx, owner)) {
@@ -843,19 +859,25 @@ export function createPermissions(deps: {
 		},
 
 		unsettled(owner) {
+			const question = questions.unsettled(owner);
+			if (question?.kind === "waiting") return question;
 			for (const row of ownerRows(db.read, owner)) {
 				const { state } = row;
-				const request = toRequest(row);
-				if (state.kind === "waiting") return { kind: "waiting", request };
+				if (state.kind === "waiting") return { kind: "waiting" };
 				if (state.kind === "allowed" && state.run === "started")
-					return { kind: "unknown", request };
+					return { kind: "unknown", request: toRequest(row) };
 				if (
-					(state.kind === "allowed" && state.run === "pending") ||
-					(state.kind === "denied" && !state.delivered)
+					question === undefined &&
+					((state.kind === "allowed" && state.run === "pending") ||
+						(state.kind === "denied" && !state.delivered))
 				)
-					return { kind: "answered", request };
+					return {
+						kind: "answered",
+						prompt: afterRestart(toRequest(row)),
+						dropsCall: false,
+					};
 			}
-			return undefined;
+			return question;
 		},
 
 		lostTrack(id) {
@@ -870,6 +892,7 @@ export function createPermissions(deps: {
 
 		attach(owners) {
 			hooks = owners;
+			questions.attach(owners.carryOn);
 		},
 	};
 }
@@ -893,11 +916,11 @@ function alreadyAnswered(): ApiError {
 	});
 }
 
-function ownerId(owner: RequestOwner): string {
+export function ownerId(owner: RequestOwner): string {
 	return owner.kind === "chat" ? owner.chatId : owner.runId;
 }
 
-function ownerOf(row: {
+export function ownerOf(row: {
 	ownerKind: RequestOwner["kind"];
 	ownerId: string;
 }): RequestOwner {
@@ -916,7 +939,7 @@ function sameCall(
 }
 
 /** JSON with every object's keys in order, so two inputs compare by value. */
-function canonical(value: unknown): string {
+export function canonical(value: unknown): string {
 	return JSON.stringify(value, (_key, item: unknown) =>
 		typeof item === "object" && item !== null && !Array.isArray(item)
 			? Object.fromEntries(

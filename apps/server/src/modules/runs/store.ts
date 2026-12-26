@@ -10,10 +10,10 @@ import type { Boards } from "../boards/store.ts";
 import { boardTools } from "../boards/tools.ts";
 import { fixRoundsOf, stepAgent } from "../factories/staff.ts";
 import type { RequestOwner } from "../permissions/model.ts";
-import { afterRestart } from "../permissions/model.ts";
 import type { GateScope, PermissionsStore } from "../permissions/store.ts";
 import { repoKey, repoRef, sameRepoKey } from "../projects/model.ts";
 import type { Projects } from "../projects/store.ts";
+import type { QuestionsStore } from "../questions/store.ts";
 import {
 	type HandoffIn,
 	type Outcome,
@@ -40,6 +40,7 @@ import {
 	type AgentToolSet,
 	agentTool,
 	createRuntime,
+	joinTools,
 	type Resume,
 	type RuntimeConfig,
 	type Session,
@@ -101,13 +102,14 @@ export function createRuns(deps: {
 	readonly agents: Agents;
 	readonly boards: Boards;
 	readonly permissions: PermissionsStore;
+	readonly questions: QuestionsStore;
 	readonly workspaceDir: string;
 	readonly serverUrl: URL;
 	readonly skillsDir: string;
 	readonly hiddenDirs: readonly string[];
 	readonly runtime: RuntimeConfig;
 }): Runs {
-	const { db, projects, agents, boards, permissions } = deps;
+	const { db, projects, agents, boards, permissions, questions } = deps;
 	const worktrees = createWorktrees({
 		dir: deps.workspaceDir,
 		serverUrl: deps.serverUrl,
@@ -468,6 +470,7 @@ export function createRuns(deps: {
 				}
 				const tools = joinTools(
 					boardTools(boards, project.id, agent.id),
+					questions.tools(ownerOf(run.id)),
 					steps,
 				);
 				session = {
@@ -620,11 +623,12 @@ export function createRuns(deps: {
 		live.set(run.id, { controller, settled });
 	};
 
-	const carryOn = (id: RunId, prompt?: string) => {
+	const carryOn = (id: RunId) => {
 		if (closing !== undefined || live.has(id)) return;
 		const row = db.read.select().from(runs).where(eq(runs.id, id)).get();
 		if (row?.state !== "running" || row.waitingSince === null) return;
-		if (permissions.unsettled(ownerOf(id))?.kind === "waiting") return;
+		const unsettled = permissions.unsettled(ownerOf(id));
+		if (unsettled?.kind === "waiting") return;
 		const { claudeSessionId } = row;
 		if (claudeSessionId === null) return;
 		const resumed = db.commit((tx) => {
@@ -638,7 +642,9 @@ export function createRuns(deps: {
 		if (!resumed) return;
 		launch(get(id), {
 			sessionId: claudeSessionId,
-			...(prompt === undefined ? {} : { prompt }),
+			...(unsettled?.kind === "answered" && unsettled.dropsCall
+				? { prompt: unsettled.prompt, dropDeferredCall: true }
+				: {}),
 		});
 	};
 
@@ -816,7 +822,8 @@ export function createRuns(deps: {
 				if (unsettled?.kind === "answered" && row.claudeSessionId !== null) {
 					launch(toRunOf(db.read, row), {
 						sessionId: row.claudeSessionId,
-						prompt: afterRestart(unsettled.request),
+						prompt: unsettled.prompt,
+						dropDeferredCall: unsettled.dropsCall,
 					});
 					continue;
 				}
@@ -883,17 +890,6 @@ function firstLine(text: string): string {
 
 function commitMessage(run: Run, step?: string): string {
 	return `${firstLine(run.brief)}\n\nHoneypot-Run: ${run.id}${step === undefined ? "" : `\nHoneypot-Step: ${step}`}`;
-}
-
-function joinTools(
-	...sets: (AgentToolSet | undefined)[]
-): AgentToolSet | undefined {
-	const present = sets.filter((set) => set !== undefined);
-	if (present.length === 0) return undefined;
-	return {
-		instructions: present.map((set) => set.instructions).join("\n\n"),
-		tools: present.flatMap((set) => set.tools),
-	};
 }
 
 function toRunStep(row: StepRow): RunStep {

@@ -21,6 +21,7 @@ import { createGitHub, type GitHubConfig } from "./modules/projects/github.ts";
 import { createLocalRepos } from "./modules/projects/local.ts";
 import { createProjects } from "./modules/projects/store.ts";
 import { createPullRequests } from "./modules/pull-requests/store.ts";
+import { createQuestions } from "./modules/questions/store.ts";
 import type { RuntimeConfig } from "./modules/runs/runtime.ts";
 import { createRuns } from "./modules/runs/store.ts";
 import { createWorkflows } from "./modules/workflows/store.ts";
@@ -69,13 +70,15 @@ export async function start(config: Config): Promise<RunningServer> {
 		config.workspaceDir,
 		checkoutDir,
 	].map((dir) => resolve(dir));
-	const permissions = createPermissions({ db, agents });
+	const questions = createQuestions({ db });
+	const permissions = createPermissions({ db, agents, questions });
 	const runs = createRuns({
 		db,
 		projects,
 		agents,
 		boards,
 		permissions,
+		questions,
 		workspaceDir: config.workspaceDir,
 		serverUrl: config.github.serverUrl,
 		skillsDir: config.skillsDir,
@@ -88,6 +91,7 @@ export async function start(config: Config): Promise<RunningServer> {
 		agents,
 		boards,
 		permissions,
+		questions,
 		workspaceDir: config.workspaceDir,
 		skillsDir: config.skillsDir,
 		hiddenDirs,
@@ -132,6 +136,7 @@ export async function start(config: Config): Promise<RunningServer> {
 			chats,
 			boards,
 			permissions,
+			questions,
 			factories,
 			pullRequests,
 			workflows,
