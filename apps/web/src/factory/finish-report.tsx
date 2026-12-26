@@ -106,13 +106,7 @@ function FinishReportDialog({
 					</Tabs>
 				)}
 				{report && (
-					<ReportBody
-						report={report}
-						earlier={list.find(
-							(candidate) => candidate.runId === report.resumedFrom,
-						)}
-						onOpen={setPicked}
-					/>
+					<ReportBody report={report} list={list} onOpen={setPicked} />
 				)}
 			</div>
 			<DialogFooter className="border-t bg-muted/50 px-4 py-3">
@@ -167,24 +161,29 @@ function ReportHeader({ report }: { report: FinishReport }) {
 
 function ReportBody({
 	report,
-	earlier,
+	list,
 	onOpen,
 }: {
 	report: FinishReport;
-	/** The blocked attempt this one carried on. */
-	earlier?: FinishReport;
+	/** Every attempt of the task, so a retry can point at the ones it carried on. */
+	list: readonly FinishReport[];
 	onOpen: (runId: string) => void;
 }) {
-	const carriedOn = earlier && (
-		<Button
-			variant="link"
-			size="sm"
-			className="h-auto p-0 text-xs"
-			onClick={() => onOpen(earlier.runId)}
-		>
-			attempt {earlier.attempt}
-		</Button>
+	const linkTo = (other: FinishReport | undefined) =>
+		other && (
+			<Button
+				variant="link"
+				size="sm"
+				className="h-auto p-0 text-xs"
+				onClick={() => onOpen(other.runId)}
+			>
+				attempt {other.attempt}
+			</Button>
+		);
+	const carriedOn = linkTo(
+		list.find((candidate) => candidate.runId === report.resumedFrom),
 	);
+	const summaryIn = linkTo(summarySource(report, list));
 	return (
 		<>
 			<Outcome report={report} carriedOn={carriedOn} />
@@ -196,14 +195,10 @@ function ReportBody({
 						<p className="text-sm text-muted-foreground">
 							This run is from before steps, so no agent wrote a step report.
 						</p>
-					) : carriedOn &&
-						earlier?.lookBack.summary &&
-						!report.steps.some(
-							(step) => step.step.id === earlier.lookBack.summary?.stepId,
-						) ? (
+					) : summaryIn ? (
 						<p className="text-sm text-muted-foreground">
 							This attempt carried on at {report.steps[0]?.step.name}, so the
-							implementer's summary is in the report of {carriedOn}.
+							implementer's summary is in the report of {summaryIn}.
 						</p>
 					) : (
 						<p className="text-sm text-muted-foreground">
@@ -298,6 +293,26 @@ function ReportBody({
 			</Section>
 		</>
 	);
+}
+
+/**
+ * The earlier attempt whose implementer summary this report carries on from, following retries back. An attempt
+ * that worked the summary's step itself, or one between, means that summary no longer describes the work.
+ */
+function summarySource(
+	report: FinishReport,
+	list: readonly FinishReport[],
+): FinishReport | undefined {
+	const worked = new Set(report.steps.map((step) => step.step.id));
+	let at: FinishReport | undefined = report;
+	for (let hops = 0; at?.resumedFrom && hops < list.length; hops += 1) {
+		const from: string = at.resumedFrom;
+		at = list.find((candidate) => candidate.runId === from);
+		const summary = at?.lookBack.summary;
+		if (summary) return worked.has(summary.stepId) ? undefined : at;
+		for (const step of at?.steps ?? []) worked.add(step.step.id);
+	}
+	return undefined;
 }
 
 function Outcome({

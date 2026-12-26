@@ -686,3 +686,70 @@ test("the Inbox opens a blocked task's report, and after Retry the report of eac
 		report.getByRole("region", { name: "Outcome" }),
 	).not.toContainText("Carried on");
 });
+
+test("a task retried twice at review points every later attempt at the implementer's summary in the first", async ({
+	page,
+	request,
+	honeypot,
+}) => {
+	const seeded = await seed(
+		request,
+		[
+			{
+				number: 1,
+				title: "Flaky review",
+				body: [
+					'@implement tool report_outcome {"outcome":"done","note":"Wrote the change."}',
+					'@review tool report_outcome {"outcome":"failed","note":"Could not read the diff."}',
+				].join("\n"),
+			},
+		],
+		honeypot.github,
+	);
+	const factoryId = await factoryWith(request, seeded, [1], { on: true });
+	const taskId = seeded.task(1);
+	const runIds = async () => {
+		const { runs } = await (await request.get("/api/runs")).json();
+		return (runs as { id: RunId; task?: { id: string } }[])
+			.filter((run) => run.task?.id === taskId)
+			.map((run) => run.id);
+	};
+	const blockedAfter = async (count: number) => {
+		await expect.poll(async () => (await runIds()).length).toBe(count);
+		const [newest] = await runIds();
+		await release(honeypot.gateDir, newest as RunId);
+		await expect
+			.poll(async () => {
+				const { factory } = await (
+					await request.get(`/api/factories/${factoryId}`)
+				).json();
+				return factory.counts.blocked;
+			})
+			.toBe(1);
+	};
+	await blockedAfter(1);
+	for (const count of [2, 3]) {
+		await request.post(`/api/factories/${factoryId}/tasks/${taskId}/retry`);
+		await blockedAfter(count);
+	}
+
+	await page.goto(`/factory/${factoryId}/tasks/${taskId}`);
+	await page
+		.getByRole("region", { name: "Task" })
+		.getByRole("button", { name: "Open report" })
+		.click();
+	const report = page.getByRole("dialog", { name: /Flaky review/ });
+	await expect(report.getByRole("tab")).toHaveCount(3);
+	const done = report.getByRole("region", { name: "What was done" });
+	await expect(done).toContainText(
+		"This attempt carried on at Review, so the implementer's summary is in the report of attempt 1.",
+	);
+	await expect(report.getByRole("region", { name: "Outcome" })).toContainText(
+		"Carried on from attempt 2",
+	);
+	await done.getByRole("button", { name: "attempt 1" }).click();
+	await expect(
+		report.getByRole("tab", { name: "Attempt 1", selected: true }),
+	).toBeVisible();
+	await expect(done).toContainText("Wrote the change.");
+});
