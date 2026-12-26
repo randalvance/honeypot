@@ -233,6 +233,7 @@ export function createQuestions(deps: {
 		},
 
 		check(scope, call) {
+			if (call.subagent) return { kind: "deny", message: subagentQuestion };
 			return db.commit((tx): Change<GateVerdict> => {
 				const mine = ownerRows(tx, scope.owner);
 				const asked =
@@ -266,11 +267,6 @@ export function createQuestions(deps: {
 						events: [],
 					};
 				}
-				if (call.subagent)
-					return {
-						value: { kind: "deny", message: subagentQuestion },
-						events: [],
-					};
 				// A call the tool would refuse runs, so the agent reads why. Nobody is asked.
 				if (!AskInput.safeParse(call.input).success)
 					return { value: { kind: "allow" }, events: [] };

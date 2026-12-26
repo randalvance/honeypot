@@ -762,6 +762,8 @@ export function createPermissions(deps: {
 		},
 
 		ask(scope, call) {
+			// The session got this far, so it read the prompt that carried an answer.
+			questions.endTurn(scope.owner);
 			if (call.tool === askToolCall) {
 				questions.ask(scope, call);
 				return;

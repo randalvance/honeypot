@@ -418,6 +418,71 @@ test(
 );
 
 test(
+	"after an answer, a permission the agent then asks for carries the session on with its own call, and the answer is not sent again",
+	async () => {
+		const { api, server, dbPath } = await serve();
+		const run = await startRun(
+			api,
+			server.url,
+			`name the events\n${askNaming}\nbash echo named`,
+		);
+		const question = await asked(api, { runId: run.id });
+		expect(
+			(await answer(api, question.id, { option: "object.action" })).status,
+		).toBe(200);
+		const request = await vi.waitFor(async () => {
+			const { requests } = await ok(
+				api.permissions.requests.$get({ query: { runId: run.id } }),
+			);
+			const [waiting] = requests.filter(
+				(r: { state: { kind: string } }) => r.state.kind === "waiting",
+			);
+			if (waiting === undefined) throw new Error("no request waits");
+			return waiting;
+		}, wait);
+		await ok(
+			api.permissions.requests[":requestId"].answer.$post({
+				param: { requestId: request.id },
+				json: { decision: "allow" },
+			}),
+		);
+		await runIs(api, run.id, "succeeded");
+		expect((await results(api, run.id)).map((part) => part.output)).toEqual([
+			"Updated README.md",
+			"ran echo named (1 time)",
+		]);
+		expect(told(dbPath, { runId: run.id })).toBe(
+			reply(
+				question.id,
+				"The owner answered your question.",
+				"They chose: object.action",
+			),
+		);
+	},
+	timeout,
+);
+
+test(
+	"a subagent that repeats an answered question is refused, and the answer stays the main agent's",
+	async () => {
+		const { api, server } = await serve();
+		const run = await startRun(
+			api,
+			server.url,
+			`name the events\n${askNaming}\nsubagent ${askNaming}`,
+		);
+		const question = await asked(api, { runId: run.id });
+		expect(
+			(await answer(api, question.id, { option: "object.action" })).status,
+		).toBe(200);
+		await runIs(api, run.id, "succeeded");
+		const outputs = (await results(api, run.id)).map((part) => part.output);
+		expect(outputs[1]).toMatch(/^A subagent cannot ask the owner/);
+	},
+	timeout,
+);
+
+test(
 	"cancelling a run withdraws its question, and an answer after that is refused",
 	async () => {
 		const { api, server } = await serve();
